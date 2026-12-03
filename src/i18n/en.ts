@@ -917,7 +917,7 @@ export const en: Record<MessageKey, string> = {
   'settings.about.privacy2Title': 'Goes only to the model provider you configure',
   'settings.about.privacy3Body': 'No fees, no ads, no paywall; starring the repo is the only external support channel.',
   'settings.about.privacy3Title': 'Free forever, no ads',
-  'settings.about.repoHint': 'catex-lab/opc-agent · source and changelog',
+  'settings.about.repoHint': 'BankExi752/BanKeXi · source and changelog',
   'settings.about.repoLabel': 'GitHub repository',
   'settings.about.starCta': 'Star on GitHub',
   // T8-2 (UI polish 2026-11-18): dropped the “free / ad-free / no data” prefix that

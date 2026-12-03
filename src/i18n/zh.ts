@@ -914,7 +914,7 @@ export const zh = {
   'settings.about.privacy2Title': '只会发给你自己配置的模型服务商',
   'settings.about.privacy3Body': '不收费、不投放广告，也没有付费墙；点星是唯一的外部支持入口。',
   'settings.about.privacy3Title': '永久免费且无广告',
-  'settings.about.repoHint': 'catex-lab/opc-agent · 源码与更新日志',
+  'settings.about.repoHint': 'BankExi752/BanKeXi · 源码与更新日志',
   'settings.about.repoLabel': 'GitHub 开源仓库',
   'settings.about.starCta': '去 GitHub 点星',
   // T8-2（UI 优化 2026-11-18）：删与隐私卡 3 重复的「不收费/不投放广告/不收集数据」前缀，

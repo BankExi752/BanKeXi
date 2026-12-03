@@ -76,7 +76,8 @@ import appIcon from '../assets/app-icon.png';
 import UpdateCard from './UpdateCard';
 import { useTranslation, type MessageKey } from '../i18n';
 
-const REPO_URL = 'https://github.com/catex-lab/opc-agent';
+// 本部署（BanKeXi）为二次分发版本：入口指向本仓 fork，而非上游 catex-lab/opc-agent。
+const REPO_URL = 'https://github.com/BankExi752/BanKeXi';
 const ISSUE_URL = `${REPO_URL}/issues`;
 
 interface AppInfo {

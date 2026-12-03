@@ -1209,10 +1209,12 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    // 用户又双击了一次桌面图标：必须把窗口**显示**出来，不能只 focus。
+    // 「关闭到托盘」后窗口是 hidden，focus 一个隐藏窗口毫无反应；
+    // 窗口已被销毁时 mainWindow 为 null，原实现更是什么都不做 ——
+    // 表现就是「双击图标没反应、像打不开」。showMainWindow 两条都能兜住：
+    // 隐藏的就 show()，销毁的就重建。
+    showMainWindow();
   });
 
   app.whenReady().then(async () => {
