@@ -16,7 +16,7 @@ import {
   Select,
   Switch
 } from 'tdesign-react';
-import { Bot, Sparkles, Code, FileText, Globe, Lightbulb, Monitor, Sun, Moon, KeyRound, X, Brain, ShieldAlert, Layers, Info, UserRound, Plus, PencilLine, Trash2, Check, CircleCheck, CircleX, RefreshCw, Power, Minimize2, HelpCircle } from 'lucide-react';
+import { Bot, Sparkles, Code, FileText, Globe, Lightbulb, Monitor, Sun, Moon, KeyRound, X, Brain, ShieldAlert, Layers, UserRound, Plus, PencilLine, Trash2, Check, CircleCheck, CircleX, RefreshCw, Power, Minimize2, HelpCircle } from 'lucide-react';
 import { EnumSelect } from './EnumSelect';
 import '../settings-select.css';
 import { PanelHeader } from './PanelHeader';
@@ -42,7 +42,6 @@ import { MemoryPanel } from './MemoryPanel';
 import { PermissionRulesPanel } from './PermissionRulesPanel';
 import { ProfilePanel } from './ProfilePanel';
 import { LoginTerminalDialog } from './LoginTerminalDialog';
-import AboutPanel from './AboutPanel';
 import { TrashPanel } from './TrashPanel';
 import { CustomAgent, PermissionMode, ThemePreference, RegisteredAgent } from '../types';
 import {
@@ -149,8 +148,7 @@ type SettingsSectionKey =
   | 'login'
   | 'models'
   | 'agents'
-  | 'trash'
-  | 'about';
+  | 'trash';
 
 const SETTINGS_SECTIONS: Array<{
   key: SettingsSectionKey;
@@ -183,11 +181,9 @@ const SETTINGS_SECTIONS: Array<{
   { key: 'login', labelKey: 'settings.section.login', hintKey: 'settings.section.loginHint', Icon: KeyRound },
   { key: 'models', labelKey: 'settings.section.models', hintKey: 'settings.section.modelsHint', Icon: Layers },
   { key: 'agents', labelKey: 'settings.section.agents', hintKey: 'settings.section.agentsHint', Icon: Bot },
-  // B1：删除的东西去哪了。放在「关于」之前 —— 它是数据类设置，
+  // B1：删除的东西去哪了。放在末尾 —— 它是数据类设置，
   // 用户找「我删的会话还能不能救」时会往设置里翻，但平时不该占显眼位置。
   { key: 'trash', labelKey: 'settings.section.trash', hintKey: 'settings.section.trashHint', Icon: Trash2 },
-  // 排最后：这是「偶尔来一次」的分区，不该抢占前面几项的位置
-  { key: 'about', labelKey: 'settings.section.about', hintKey: 'settings.section.aboutHint', Icon: Info },
 ];
 
 interface LoginStatus {
@@ -485,7 +481,7 @@ export function SettingsPage({
    *
    * 原先这里写死了 `if (sec !== 'models') return`，只有模型清单能吃这个参数。
    * 现在改成按 SETTINGS_SECTIONS 白名单匹配 —— 任意分区都能被 URL 直达
-   * （关于页、权限门禁都需要这个能力），同时非法值仍会被忽略，
+   * （权限门禁等需要这个能力），同时非法值仍会被忽略，
    * 不会出现 `?section=xxx` 把面板切成空白。
    */
   useEffect(() => {
@@ -1468,15 +1464,9 @@ export function SettingsPage({
           </div>
         )}
 
-        {/* ── 关于与隐私 ──────────────────────────────────────────
-            A141：版本信息、隐私承诺、官网/源码/反馈入口与点星引导。
-            遥测模块已整体删除，这一页不再有统计开关 —— 没有可关的东西，
-            给一个灰着的开关反而是误导。
-            放在最后：用户平时不会来，但报 issue 前会被指引到这里。 */}
-        {/* B1：最近删除。放在「关于」之前 —— 用户找「删掉的会话还能不能救」
+        {/* B1：最近删除。放在末尾 —— 用户找「删掉的会话还能不能救」
             会往设置里翻，但不该抢占常用分区的位置。 */}
         {section === 'trash' && <TrashPanel />}
-        {section === 'about' && <AboutPanel />}
           </div>
         </div>
       </div>

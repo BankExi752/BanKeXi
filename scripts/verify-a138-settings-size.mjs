@@ -351,7 +351,7 @@ console.log('\n[2] 固定高度后「还有更多」的信号仍按真实溢出�
    *
    * 固定高度之前，短内容分区没有可滚空间，scrollTop 自然是 0；
    * 固定之后每个分区都是同一个 700px 容器，从「记忆」滚到一半切到
-   * 「关于与隐私」，浏览器**不会**帮你夹回去 —— 用户会落在半截。
+   * 另一个分区，浏览器**不会**帮你夹回去 —— 用户会落在半截。
    */
   // 回到长内容分区再滚 —— 无论上一页有没有可滚空间，都要重新量
   await pick('memory');
@@ -367,8 +367,8 @@ console.log('\n[2] 固定高度后「还有更多」的信号仍按真实溢出�
   ok(scrolledNow && scrolledNow.scrollTop > 50, '先把「记忆」滚到底（否则下一条是空断言）',
     `scrollTop=${scrolledNow?.scrollTop}（可滚 ${scrolled ? scrolled.sh - scrolled.ch : '?'}px）`);
 
-  const about = await pick('about');
-  ok(about && about.scrollTop === 0, '切到另一个分区后内容区回到顶部', `scrollTop=${about?.scrollTop}`);
+  const appearanceAfterScroll = await pick('appearance');
+  ok(appearanceAfterScroll && appearanceAfterScroll.scrollTop === 0, '切到另一个分区后内容区回到顶部', `scrollTop=${appearanceAfterScroll?.scrollTop}`);
 
   await ctx.close();
 }
@@ -399,270 +399,14 @@ console.log('\n[3] 窗口比 700 矮时，退成铺满可用高度');
   await ctx.close();
 }
 
-// ============= [4] 关于页三段式：版本条单行 / 说明进弹层 / 隐私三卡 =============
-console.log('\n[4] 关于页三段式：版本条单行、说明进弹层、隐私三卡常驻');
+// ============= [4] 关于与隐私已移除 =============
+console.log('\n[4] 关于与隐私入口已移除');
 {
-  const viewport = { width: 1440, height: 900 };
-  const { ctx, page } = await newPage(viewport, { theme: 'light' });
-  await openSettings(page);
-  await installUpdateBridge(page, ABOUT_FIXTURE);
-  await page.locator('[data-settings-section="about"]').first().click();
-  await page.waitForTimeout(500);
-
-  /* ── v3 身份焦点：先量「默认收起」的样子，再展开构建信息读运行时 ──
-     旧断言钉「版本条高度 ≤40 且单行里就有 Electron/Node」；v3 把构建参数
-     收进 details，直接沿用会假红。改成两步：① 收起态证明它是唯一焦点
-     （居中 + 默认折叠 + 高度区间）；② 展开后逐字核对运行时信息没丢。
-     两步都不能省 —— 只测展开态会漏掉「默认又铺开了」这个退化。 */
-  const heroClosed = await page.evaluate(() => {
-    const el = document.querySelector('[data-about-version-line]');
-    const d = document.querySelector('[data-about-build-details]');
-    return {
-      exists: !!el,
-      height: el ? Math.round(el.getBoundingClientRect().height) : null,
-      centered: el ? getComputedStyle(el).textAlign === 'center' : false,
-      detailsExists: !!d,
-      detailsOpen: d ? d.open : null,
-    };
-  });
-  ok(heroClosed.exists, '身份区有 data-about-version-line 锚点');
-  ok(heroClosed.centered, 'v3：身份区居中（一屏一个主角）');
-  ok(heroClosed.detailsExists && heroClosed.detailsOpen === false, 'v3：构建信息默认折叠',
-    `存在=${heroClosed.detailsExists} / open=${heroClosed.detailsOpen}`);
-  ok(
-    heroClosed.height !== null && heroClosed.height >= 100 && heroClosed.height <= 240,
-    'v3：身份焦点区高度 100–240px（不再是一行细条）',
-    `实测 ${heroClosed.height}px`
-  );
-
-  await page.evaluate(() => {
-    const d = document.querySelector('[data-about-build-details]');
-    if (d) d.open = true;
-  });
-  await page.waitForTimeout(120);
-  const version = await page.evaluate(() => {
-    const el = document.querySelector('[data-about-version-line]');
-    if (!el) return null;
-    const build = el.querySelector('[data-about-runtime]');
-    const name = el.querySelector('.tc-about-name');
-    const size = n => (n ? parseFloat(getComputedStyle(n).fontSize) : null);
-    return {
-      height: Math.round(el.getBoundingClientRect().height),
-      text: el.innerText.replace(/\s+/g, ' ').trim(),
-      nameSize: size(name),
-      buildSize: size(build),
-      buildColor: build ? getComputedStyle(build).color : null,
-      nameColor: name ? getComputedStyle(name).color : null,
-    };
-  });
-  ok(version !== null, '展开后身份区仍可量');
-  ok(
-    version && /Electron 44\.7\.2/.test(version.text) && /Node 22\.20\.0/.test(version.text) && /win32 x64/.test(version.text),
-    '展开构建信息后仍能看到 Electron / Node / 平台架构',
-    version?.text
-  );
-  ok(
-    version && version.buildSize !== null && version.nameSize !== null && version.buildSize < version.nameSize,
-    '运行时信息是次级字号（不抢名称与版本）',
-    `运行时 ${version?.buildSize}px / 名称 ${version?.nameSize}px`
-  );
-  ok(
-    version && version.buildColor !== version.nameColor,
-    '运行时信息用次级字色（与名称不同色）',
-    `${version?.buildColor} vs ${version?.nameColor}`
-  );
-
-  /* ── 隐私三卡：常驻、文案命中、一行标题 ── */
-  const privacy = await page.evaluate(() => {
-    const cards = [...document.querySelectorAll('[data-about-privacy-card]')];
-    return {
-      count: cards.length,
-      titles: cards.map(c => (c.querySelector('.tc-about-privacy-card-title')?.innerText ?? '').trim()),
-      bodies: cards.map(c => (c.querySelector('.tc-about-privacy-card-body')?.innerText ?? '').trim()),
-      titleHeights: cards.map(c => Math.round((c.querySelector('.tc-about-privacy-card-title')?.getBoundingClientRect().height ?? 0))),
-      backgrounds: cards.map(c => getComputedStyle(c).backgroundColor),
-      bodyColors: cards.map(c => {
-        const body = c.querySelector('.tc-about-privacy-card-body');
-        return body ? getComputedStyle(body).color : null;
-      }),
-      visible: cards.every(c => c.getBoundingClientRect().width > 0 && c.getBoundingClientRect().height > 0),
-    };
-  });
-  ok(privacy.count === 3, '隐私区正好三张条目卡', `实测 ${privacy.count}`);
-  ok(privacy.visible, '三张卡默认可见（不折叠、不藏进 ⓘ）');
-  ok(
-    ['不收集对话内容', '只会发给你自己配置的模型服务商', '永久免费且无广告'].every(t => privacy.titles.includes(t)),
-    '三张卡标题命中合规文案',
-    privacy.titles.join(' / ')
-  );
-  ok(privacy.titleHeights.every(h => h > 0 && h <= 24), '每张卡标题都是一行', privacy.titleHeights.join(' / '));
-  ok(privacy.bodies.every(t => t.length > 0), '每张卡都有一句说明', privacy.bodies.map(t => t.length).join(' / '));
-
-  /* ── 更新区：available 态不铺开正文 ── */
-  const update = await page.evaluate(() => {
-    const section = document.querySelector('[data-update-section]');
-    const inline = document.querySelectorAll('[data-update-section] [data-update-notes]').length;
-    const toggle = document.querySelector('[data-update-notes-toggle]');
-    const brand = section?.querySelector('.tc-btn-brand');
-    return {
-      inline,
-      hasToggle: !!toggle,
-      toggleText: toggle ? toggle.innerText.trim() : '',
-      height: section ? Math.round(section.getBoundingClientRect().height) : null,
-      buttonHeight: brand ? Math.round(brand.getBoundingClientRect().height) : null,
-      buttonText: brand ? brand.innerText.trim() : '',
-    };
-  });
-  ok(update.inline === 0, 'available 态不把说明正文铺在更新区', `内联正文 ${update.inline} 块`);
-  ok(update.hasToggle && /查看更新内容/.test(update.toggleText), '「查看更新内容」入口存在', update.toggleText);
-  ok(update.height !== null && update.height <= 260, '更新区只留状态与动作（高度 ≤ 260px）', `实测 ${update.height}px`);
-  ok(
-    update.buttonHeight !== null && Math.abs(update.buttonHeight - 32) <= 1 && /下载更新/.test(update.buttonText),
-    '更新主按钮规格不变（高 32px）',
-    `高 ${update.buttonHeight}px / ${update.buttonText}`
-  );
-
-  /* ── 弹层：480px、portal、Markdown 渲染、Esc/点外关闭、焦点 ── */
-  await page.locator('[data-update-notes-toggle]').click();
-  await page.waitForTimeout(250);
-  const opened = await page.evaluate(() => {
-    const dlg = document.querySelector('[data-update-notes-dialog]');
-    if (!dlg) return null;
-    const r = dlg.getBoundingClientRect();
-    const notes = dlg.querySelector('[data-update-notes]');
-    const text = dlg.innerText;
-    const active = document.activeElement;
-    const overlay = document.querySelector('[data-update-notes-overlay]');
-    return {
-      width: Math.round(r.width),
-      height: Math.round(r.height),
-      inBody: dlg.parentElement?.parentElement === document.body,
-      insideSettings: !!document.querySelector('[data-settings-modal] [data-update-notes-dialog]'),
-      text,
-      notesText: notes ? notes.innerText : '',
-      notesWidth: notes ? { sw: notes.scrollWidth, cw: notes.clientWidth } : null,
-      focusInside: !!active && dlg.contains(active),
-      overlayBg: overlay ? getComputedStyle(overlay).backgroundColor : null,
-    };
-  });
-  ok(opened !== null, '点「查看更新内容」打开弹层');
-  ok(opened && Math.abs(opened.width - 480) <= 2, '弹层宽约 480px', `实测 ${opened?.width}px`);
-  ok(opened && opened.height <= 560, '弹层高度封顶（可在内部滚动）', `实测 ${opened?.height}px`);
-  ok(opened && opened.inBody && !opened.insideSettings, '弹层 portal 到 body（不参与设置页排版）');
-  ok(
-    opened && colorAlpha(opened.overlayBg) === 0,
-    '浅色主题不给遮罩（保持轻量感）',
-    opened?.overlayBg
-  );
-  ok(opened && opened.focusInside, '打开后焦点进入弹层');
-  ok(
-    opened && opened.notesText.includes('升级失败的红字不再常驻'),
-    '说明正文确实渲染出来',
-    opened?.notesText.slice(0, 40)
-  );
-  ok(
-    opened && !opened.text.includes('**') && !opened.text.includes('##') && !opened.text.includes('\\'),
-    '弹层里不再字面出现 `**` / `##` / 转义反斜杠',
-    opened?.text.slice(0, 60)
-  );
-  ok(
-    opened && opened.notesWidth && opened.notesWidth.sw <= opened.notesWidth.cw + 1,
-    '弹层正文无横向溢出',
-    JSON.stringify(opened?.notesWidth)
-  );
-
-  await page.screenshot({ path: join(OUT, 'about-notes-dialog.png') });
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(200);
-  ok(await page.locator('[data-update-notes-dialog]').count() === 0, 'Esc 关闭弹层');
-  ok(
-    await page.locator('[data-settings-modal]').count() > 0,
-    'Esc 只关弹层，不连带关掉设置弹窗',
-  );
-  const restored = await page.evaluate(() => {
-    const a = document.activeElement;
-    return !!a && a.getAttribute('data-update-notes-toggle') !== null;
-  });
-  ok(restored, '关闭后焦点回到「查看更新内容」入口');
-
-  // 点外关闭：重新打开后点左上角（弹层之外）
-  await page.locator('[data-update-notes-toggle]').click();
-  await page.waitForTimeout(200);
-  await page.mouse.click(20, 20);
-  await page.waitForTimeout(200);
-  ok(await page.locator('[data-update-notes-dialog]').count() === 0, '点弹层以外关闭');
-
-  /* ── 700px 容器：无横向溢出 ── */
-  const overflow = await page.evaluate(() => {
-    const inner = document.querySelector('[data-settings-modal] [data-settings-panel]');
-    const scroller = inner && inner.parentElement;
-    const line = document.querySelector('[data-about-version-line]');
-    const cards = document.querySelector('.tc-about-privacy-cards');
-    return {
-      scroller: scroller ? { sw: scroller.scrollWidth, cw: scroller.clientWidth, w: Math.round(scroller.getBoundingClientRect().width) } : null,
-      line: line ? { sw: line.scrollWidth, cw: line.clientWidth } : null,
-      cards: cards ? { sw: cards.scrollWidth, cw: cards.clientWidth } : null,
-      doc: { sw: document.documentElement.scrollWidth, iw: window.innerWidth },
-    };
-  });
-  ok(overflow.scroller !== null, '量到设置内容区');
-  ok(overflow.scroller && overflow.scroller.sw <= overflow.scroller.cw + 1, '内容区无横向溢出',
-    `${overflow.scroller?.sw}/${overflow.scroller?.cw}`);
-  ok(overflow.line && overflow.line.sw <= overflow.line.cw + 1, '版本条没有横向溢出',
-    `${overflow.line?.sw}/${overflow.line?.cw}`);
-  ok(overflow.cards && overflow.cards.sw <= overflow.cards.cw + 1, '三张隐私卡没有横向溢出',
-    `${overflow.cards?.sw}/${overflow.cards?.cw}`);
-  ok(overflow.doc.sw <= overflow.doc.iw, '页面整体没有横向滚动条', `${overflow.doc.sw}/${overflow.doc.iw}`);
-
-  await page.screenshot({ path: join(OUT, 'about-three-zones.png') });
-
-  /* ── 浅/深主题：配色必须跟着令牌变化 ── */
-  const dark = await newPage(viewport, { theme: 'dark' });
-  await openSettings(dark.page);
-  await installUpdateBridge(dark.page, ABOUT_FIXTURE);
-  await dark.page.locator('[data-settings-section="about"]').first().click();
-  await dark.page.waitForTimeout(500);
-  const darkCard = await dark.page.evaluate(() => {
-    const card = document.querySelector('[data-about-privacy-card]');
-    const body = card?.querySelector('.tc-about-privacy-card-body');
-    const line = document.querySelector('[data-about-version-line]');
-    return {
-      bg: card ? getComputedStyle(card).backgroundColor : null,
-      bodyColor: body ? getComputedStyle(body).color : null,
-      theme: line ? getComputedStyle(document.body).color : null,
-    };
-  });
-  ok(
-    darkCard.bg !== null && darkCard.bg !== privacy.backgrounds[0],
-    '隐私卡背景随浅/深主题变化',
-    `浅 ${privacy.backgrounds[0]} / 深 ${darkCard.bg}`
-  );
-  ok(
-    darkCard.bodyColor !== null && darkCard.bodyColor !== privacy.bodyColors[0],
-    '隐私卡正文颜色随主题变化',
-    `浅 ${privacy.bodyColors[0]} / 深 ${darkCard.bodyColor}`
-  );
-
-  /* ── 深色遮罩：存在且极淡，点遮罩能关 ── */
-  await dark.page.locator('[data-update-notes-toggle]').click();
-  await dark.page.waitForTimeout(250);
-  const darkScrim = await dark.page.evaluate(() => {
-    const overlay = document.querySelector('[data-update-notes-overlay]');
-    return overlay ? getComputedStyle(overlay).backgroundColor : null;
-  });
-  const darkAlpha = colorAlpha(darkScrim);
-  ok(
-    darkAlpha !== null && darkAlpha >= 0.1 && darkAlpha <= 0.15,
-    '深色主题有 0.10–0.15 的极淡遮罩',
-    darkScrim
-  );
-  await dark.page.locator('[data-update-notes-overlay]').click({ position: { x: 20, y: 20 } });
-  await dark.page.waitForTimeout(200);
-  ok(
-    await dark.page.locator('[data-update-notes-dialog]').count() === 0,
-    '深色下点遮罩同样关闭弹层'
-  );
-  await dark.ctx.close();
+  const { ctx, page } = await newPage({ width: 1440, height: 900 });
+  const keys = await openSettings(page);
+  ok(!keys.includes('about'), '设置分区清单不再包含 about');
+  ok(await page.locator('[data-settings-section="about"]').count() === 0, '页面不再渲染关于与隐私入口');
+  ok(await page.locator('[data-about-version-line]').count() === 0, '页面不再渲染关于页内容');
   await ctx.close();
 }
 
