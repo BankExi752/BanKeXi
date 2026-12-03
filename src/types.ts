@@ -300,6 +300,16 @@ export interface Session {
   pinned?: boolean;
   createdAt: Date;
   messages: Message[];
+  /**
+   * 列表预览（A224）。服务端给的「最后一条正文摘要」。
+   *
+   * 消息是懒加载的：列表阶段 `messages` 恒为空，只有打开过的会话才有内容。
+   * 没有这个字段时，列表只能拿 `messages` 拼预览 —— 每次启动后所有会话都
+   * 显示「还没有消息」，看起来像数据被清空了。
+   */
+  preview?: string;
+  /** 最后一条消息时间（ISO 字符串），列表按它排序/显示时间 */
+  lastMessageAt?: string;
   /** 'direct' 一对一（默认）| 'group' 群聊 */
   kind?: SessionKind;
   /** 群聊成员 Agent id 列表 */

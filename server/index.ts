@@ -657,11 +657,16 @@ async function loadSdkModels(force = false): Promise<{
   // 真的要问 SDK 了才记时间；命中上面那条缓存分支时保留原始取数时刻
   _setSdkProbedAt(Date.now());
   console.log("[Models] Creating session to fetch available models...");
+  // A223：只透传 env + settingSources，**不要**把 environment / endpoint 传给
+  // createSession。那两项在 CLI 侧会走进一条等不到 initialize 握手的分支，
+  // 实测必卡满 60s 传输层硬超时 —— 表现就是「点开 WorkBuddy 转圈一分钟」，
+  // 随后退回 thin 列表（日志里那句 getAvailableModelsRaw 不可用）。
+  // 产品版本由 env（ACC_PRODUCT_CONFIG_PATH / CODEBUDDY_CONFIG_DIR / 隔离
+  // USERPROFILE）决定，等价，且是真能握手的那条路。
+  const wbRuntime = sdkRuntimeFor('workbuddy');
   const session = await unstable_v2_createSession({
-    // A155 / A211：取模型清单必须和对话、登录检查连到**同一个产品版本**。
-    // sdkRuntimeFor() 现在按生效 profile 派生三项；写死国内版会在官方把活跃
-    // 目录切到 .workbuddy-ai 之后拿回另一套清单，或直接 401。
-    ...sdkRuntimeFor('workbuddy'),
+    env: wbRuntime.env,
+    settingSources: wbRuntime.settingSources,
     cwd: process.cwd()
   });
 

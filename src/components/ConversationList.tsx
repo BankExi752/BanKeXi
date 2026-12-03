@@ -165,9 +165,13 @@ export function ConversationList({
       .map(session => {
         const agent = getAgent(session.agentId);
         const lastMessage = session.messages[session.messages.length - 1];
+        // A224：没打开过的会话 messages 为空，时间与预览退回服务端给的字段，
+        // 否则「有历史的会话」在列表里会显示成「还没有消息」+ 创建时间。
         const lastAt = lastMessage?.timestamp
           ? new Date(lastMessage.timestamp)
-          : session.createdAt;
+          : session.lastMessageAt
+            ? new Date(session.lastMessageAt)
+            : session.createdAt;
 
         // 一对一会话：显示联系人名。
         // 群聊：优先会话标题，没起名就拼成员名 —— 之前这里直接退到「新对话」，
@@ -190,7 +194,7 @@ export function ConversationList({
           .sort((a, b) => a.receivedAt - b.receivedAt)[0];
         const preview = waiting
           ? t('permission.list.waiting', { detail: permissionWaitingDetail(waiting.request) })
-          : lastMessage?.content?.trim() || '还没有消息';
+          : lastMessage?.content?.trim() || session.preview?.trim() || '还没有消息';
 
         const muted = !!flags[session.id]?.muted;
         const readAt = lastRead[session.id];

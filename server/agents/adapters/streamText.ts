@@ -169,7 +169,14 @@ export function takeStreamedText(state: StreamTextState, index: number, full: st
   if (full && state.settled.get(key) === full) return '';
   state.settled.set(key, full);
   const block = state.blocks.get(index);
-  if (!block || block.kind !== 'text') return full;
+  if (!block || block.kind !== 'text') {
+    // A223：assistant 的 content 数组下标与本轮增量的 index 并不总是对齐
+    // （thinking / tool_use 会占位，WorkBuddy 还会换一次 block index）。
+    // 下标查不到时原来直接 `return full`，而这段正文其实已经按增量推过一遍，
+    // 于是同一条回复在界面上原样出现两遍。退回「本轮已推出正文」的总量判断。
+    if (full && state.totalText.endsWith(full)) return '';
+    return full;
+  }
   return remainder(block.text, full);
 }
 

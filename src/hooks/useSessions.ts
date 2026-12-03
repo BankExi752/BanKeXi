@@ -106,6 +106,10 @@ export function useSessions() {
           // 是那种「只有一个页面空着」的静默失效。
           projectId: s.project_id ?? undefined,
           createdAt: new Date(s.created_at),
+          // A224：列表预览与最后活跃时间。messages 恒为空（懒加载），
+          // 不带这两个字段，列表里每个会话都会显示「还没有消息」。
+          preview: typeof s.preview === 'string' && s.preview ? s.preview : undefined,
+          lastMessageAt: s.lastMessageAt ?? s.last_message_at ?? undefined,
           messages: []
         }));
         setSessions(loadedSessions);

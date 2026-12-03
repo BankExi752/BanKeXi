@@ -347,6 +347,19 @@ export class RunProjector {
         // 最后一道兜底：适配器标了「整条正文」且内容与上一条整条完全相同，
         // 视为同一次下发重复到达。增量事件不带标记，行为不变。
         if (ev.fullMessage && ev.content && ev.content === this.lastFullText) return [];
+        // A223：整条正文已经以增量形式落在当前文本块尾部，再追加就是原样翻倍。
+        // 适配器层的去重靠「块下标」对齐，而 WorkBuddy 的 content 数组下标会
+        // 因为 thinking / tool_use 占位而错位 —— 这里用「尾部已包含」兜住它，
+        // 不改增量路径，也不裁剪正常内容。
+        if (ev.fullMessage && ev.content) {
+          const open = this.openType === 'text' && this.openId
+            ? this.blocks.find(b => b.id === this.openId)
+            : undefined;
+          if (open && open.type === 'text' && open.text.endsWith(ev.content)) {
+            this.lastFullText = ev.content;
+            return [];
+          }
+        }
         if (ev.fullMessage) this.lastFullText = ev.content;
         return this.append('text', ev.content);
       }
