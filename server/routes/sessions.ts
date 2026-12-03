@@ -115,9 +115,16 @@ export function registerSessionRoutes(app: Express): void {
       const sessions = db.getAllSessions();
       const sessionsWithMessages = sessions.map(session => {
         const messages = db.getMessagesBySession(session.id);
+        // A224：列表也要带一条正文预览。前端为了省流量只给「打开过的会话」拉消息，
+        // 于是每次启动后所有会话都显示「还没有消息」—— 明明有几十条历史，
+        // 看起来却像刚被清空。这里由服务端给出最后一条的摘要，列表不必再猜。
+        const last = messages[messages.length - 1];
+        const preview = (last?.content ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
         return {
           ...session,
-          messageCount: messages.length
+          messageCount: messages.length,
+          preview,
+          lastMessageAt: last?.created_at ?? null,
         };
       });
       res.json({ sessions: sessionsWithMessages });
