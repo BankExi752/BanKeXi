@@ -1,0 +1,5611 @@
+@import './kb-ui.css';
+@import './focus-contract.css';
+@import './styles/tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ===== 基础样式 ===== */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  /* A83：字重走令牌 —— 深色主题自动降一档（见 --tc-fw-body 的注释）。 */
+  font-weight: var(--tc-fw-body);
+  /* A83：等宽数字。界面里会**变**的数字（流式秒表、token 用量、字数、
+     百分比、进度）若用比例字形，每变一次宽度就抖一下，旁边的文字跟着
+     横移；等宽字形（tabular-nums）让 0–9 同宽，数字在原地跳。
+     放在 body 上而不是逐个组件加：漏一处就抖一处，而「所有数字都等宽」
+     在 UI 里本来就是正确默认（正文长文里的表格数字同样受益）。 */
+  font-variant-numeric: tabular-nums;
+  /* A83：孤字/寡行。`pretty` 只调整**最后一行**的断行，尽量不让一个
+     字（或一个词）单独掉到下一行 —— 中文排版里这就是「孤字」。
+     它是可继承属性，因此 Shadow DOM 里的正文（ChatMarkdown）也会拿到。 */
+  text-wrap: pretty;
+  background-color: rgb(var(--color-background));
+  color: rgb(var(--color-foreground));
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.3s, color 0.3s;
+}
+
+/* ===== 原生控件外观重置 =====
+   Tailwind 的 preflight 被显式关闭（tailwind.config.js 里
+   `corePlugins.preflight = false`），因此浏览器**默认控件外观**会保留：
+     · 未设置背景的 <button> 会铺一层灰色 buttonface（#f0f0f0）——
+       导航条的主题切换按钮因此变成一块灰白方块，深色界面里格外突兀；
+     · 未设置边框的 <input> 会带一圈原生边框（Chrome 下是黑色细线）——
+       会话列表与通讯录的搜索框因此被描了一圈黑边。
+
+   这里只补回「外观型」属性，不涉及布局：
+     · 特异性仅 (0,0,1)，TDesign 的 `.t-button` / `.t-input__inner` 等
+       (0,1,0) 仍然覆盖它，组件库不受影响；
+     · 需要底色/边框的业务控件依旧靠自身的 class 或内联样式决定。 */
+button,
+input,
+textarea,
+select {
+  background-color: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* 原生控件原本靠 `outline-none` 关掉了聚焦轮廓，键盘用户会失去焦点位置。
+   这里用 :focus-visible 只对键盘操作补回品牌色轮廓（鼠标点击不显示），
+   特异性 (0,1,1) 高于 `.outline-none` 的 (0,1,0)，因此确实生效。
+
+   ⚠️ 文字输入控件**不在此列**（A24 用户反馈：不要选中回显态的黑色框）。
+   原因是 `:focus-visible` 对文本输入框的匹配规则与按钮不同 —— 输入框只要
+   获得焦点就匹配（因为它接受键盘输入），鼠标点进去也算。而本项目的品牌色
+   是 #1f1f1f（近黑），于是点一下搜索框就套上一个 2px 的近黑方框。
+   去掉之后焦点提示由各自的外壳承担：TDesign 的 `.t-input` / `.t-select`
+   有「边框转品牌色 + 2px 柔光」（见下面的 .t-input.t-is-focused），
+   自绘的搜索胶囊本身就是一块 raised 面，光标在里面很清楚。 */
+button:focus-visible {
+  outline: 2px solid var(--td-brand-color);
+  outline-offset: 1px;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
+/* ===== 自定义滚动条 ===== */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--color-border));
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--color-muted-foreground));
+}
+
+/* =====================================================================
+   深色模式 TDesign 变量
+
+   ⚠️ 选择器必须写 `:root.dark`，不能只写 `.dark`。
+
+   TDesign 自带的深色主题用的是：
+       :root.dark, :root[theme-mode='dark'] { --td-brand-color: ... }
+   特异性 (0,2,0)；而裸 `.dark` 只有 (0,1,0)。特异性更高的规则优先，
+   **与加载顺序无关**，所以裸 `.dark` 里覆盖的每一个 TDesign 变量都会失效。
+
+   实测（浏览器计算样式，非推断）：
+       裸 `.dark` 时  --td-brand-color = #4582e6  ← TDesign 的值
+                      --td-bg-color-page = #181818 ← TDesign 的值
+                      --td-error-color   = #c64751 ← TDesign 的值
+       改成 `:root.dark` 后才会取到本文件声明的值。
+
+   本文件在打包产物中位于 TDesign 样式之后，因此同特异性下由本文件胜出。
+   ===================================================================== */
+
+/* =====================================================================
+   设计 Token（Design System Foundation）
+   设计原则：克制 / 清晰 / 高效
+   · 8pt 间距网格，节奏统一
+   · 层级化字号（caption → page），杜绝随手写 px
+   · 阴影只做「分层」，不做「装饰」
+   · 动效统一缓出曲线，时长 150–250ms
+   ===================================================================== */
+
+/* 宽屏下侧栏放宽一档（与原先的 272→300 同一节奏，只是把真值收到令牌里）。
+   ⚠️ 只改令牌、不要在组件里再写 `lg:w-[...]` —— 那会重新出现两个真值。 */
+@media (min-width: 1024px) {
+  :root {
+    --tc-sidebar-width: 288px;
+  }
+}
+
+/* 浮层出现：淡入 + 轻微上移/放大。
+   用于头像名片、下拉菜单这类「突然出现在鼠标旁边」的东西 ——
+   没有过渡时它们像是被硬贴上去的，有了这 150ms 才像「弹出来」。 */
+@keyframes tc-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.tc-pop-in {
+  animation: tc-pop-in var(--duration-fast) var(--ease-tencent);
+  transform-origin: top left;
+}
+
+/* =====================================================================
+   窗口拖动区（自绘标题栏用）
+
+   `titleBarStyle: 'hidden'` 之后，窗口不再有系统标题栏 —— 也就没有了
+   「按住标题栏拖窗口」这条系统行为。`-webkit-app-region: drag` 把某个
+   区域重新声明成「标题栏」，按住它就等于按住原来的标题栏：拖动、双击
+   最大化、Win+方向键贴靠都会恢复。
+
+   两个容易踩的点：
+   1. drag 区域**吞掉所有鼠标事件**。里面的按钮/输入框如果不声明
+      no-drag，就变成「按下去毫无反应」—— 所以下面用一条通配兜住，
+      而不是每加一个控件都记着补一次。
+   2. 浏览器里（`npm run dev`）这条属性被直接忽略，等于普通 div。
+      所以开发态和打包态是同一套 DOM，不需要 `if (isElectron)`。 */
+.tc-drag {
+  -webkit-app-region: drag;
+  /* 拖动时不要顺带选中文字，否则松手会留下一片高亮 */
+  user-select: none;
+}
+
+.tc-drag button,
+.tc-drag a,
+.tc-drag input,
+.tc-drag select,
+.tc-drag textarea,
+.tc-drag [role='button'] {
+  -webkit-app-region: no-drag;
+}
+
+/* 拖动左侧栏宽度期间（SidebarResizer 在 body 上挂 data-resizing）。
+   手柄只有 5px，指针一偏就划到列表文字上，整页变成蓝色选区；顺带把光标
+   统一成 col-resize —— 指针跑到消息区上方时，光标不该变回箭头。
+   用 `*` 是必要的：单个元素上的 cursor 会盖掉继承值。 */
+body[data-resizing='1'],
+body[data-resizing='1'] * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+/* A83：拖拽期间**禁用一切过渡**。
+ *
+ * 「拖拽要干脆、不许回弹」不只是曲线问题 —— 只要还挂着 transition，
+ * 宽度就会以 150–250ms 的时长去追指针，手感是「拖着一根橡皮筋」：
+ * 指针停了，面板还在走；指针反向，面板先继续往前再回来。这正是
+ * 「回弹」的来源，和曲线是不是 overshoot 无关。
+ *
+ * 用 `*` 是必要的：宽度、底色、手柄高亮分散在好几层元素上，逐个列
+ * 一定会漏。作用域只有 `data-resizing='1'` 这一小段（按下到松手），
+ * 松手后所有过渡自动恢复。 */
+body[data-resizing='1'],
+body[data-resizing='1'] * {
+  transition: none !important;
+}
+
+/* ===== A83：行内图标对齐文字中线 =====
+ *
+ * 问题：SVG 默认按**基线**对齐。一个 14px 的图标放进 13px 的文字行，
+ * 视觉重心会比文字中线低 1–2px，看起来像「掉下去了」；而图标比文字高时
+ * 又会把行高顶开，整行文字看起来被推下去一点。
+ *
+ * 修法不用 `vertical-align: middle` —— 那个对齐的是「父元素中线 + 半个
+ * x-height」，在有行高的中文里仍然偏高。用 -0.125em（14px 字号下约
+ * 1.75px）是经验值：把图标从基线往上提八分之一个字高，正好落在汉字的
+ * 视觉中线。
+ *
+ * 覆盖两类图标源（本项目只有这两类）：
+ *   · lucide-react  → <svg class="lucide ...">
+ *   · tdesign-icons → <svg class="t-icon ...">
+ *
+ * `flex: none` 一起给：这两类图标几乎都带着尺寸属性放在 flex 行里，
+ * 一旦被压缩就会变成 14×12 的扁圆，比对齐问题更显眼。
+ * 在 flex 行里 `vertical-align` 不参与布局（由 align-items 决定），
+ * 所以这条规则只影响真正的「行内」场景，不会把 flex 行里的图标挪歪。 */
+svg.lucide,
+svg.t-icon {
+  flex: none;
+  vertical-align: -0.125em;
+}
+
+/* 自绘 SVG（不是上面两个库）放进文字流时，手动加这个类。
+   Agent 的官方 logo 走 <img>，不在此列。
+ *
+ * 现状说明（别当它是死代码）：当前界面里的图标**基本都在 flex 行里**
+ * （菜单项、按钮、轨迹步骤），那里由 align-items 负责，vertical-align
+ * 不参与布局。这条规则的价值有两个：
+ *   ① 一旦有人把图标写进文字流（`<p>已读 <svg/> index.tsx</p>`），
+ *      自动就是对的，不需要现场再调 1–2px；
+ *   ② verify-a83 会同时断言「规则确实落到了图标上」与「flex 行里的
+ *      图标没有被挪歪（偏差 ≤1.5px）」—— 保证它既生效、又无害。 */
+.tc-i-inline {
+  display: inline-block;
+  vertical-align: -0.125em;
+  flex: none;
+}
+
+/* ===== A83：卡片栅格「自适应展开」=====
+ *
+ * 问题：固定列数（grid-cols-2）在数量是奇数时，最后一行只剩一张卡，
+ * 左边一张、右边一片空白 —— 这就是栅格里的「孤字」。
+ *
+ * 为什么不用 `repeat(auto-fit, minmax(...))`：auto-fit 解决的是**列数**
+ * 自适应（窗口窄了少一列），解决不了**余数**。5 张卡在 4 列下变成 4+1，
+ * 比 2 列下的 2+2+1 更难看。
+ *
+ * 用 flex-wrap + `flex: 1 1 <min>` 才对症：换行后最后一行剩下的几张卡会
+ * **按比例撑满整行**，于是「孤卡」变成「一张宽卡」，视觉上仍然是完整的一行。
+ * 这就是「自适应展开」的字面意思。
+ *
+ * 注意 `flex-basis` 用 `min(100%, var(--tc-card-min))`：容器比最小卡宽还窄时
+ * （窄窗口 / 侧栏折叠），按 100% 排一列，不会横向溢出。
+ *
+ * 用法：`class="tc-cards"`，需要时用 `--tc-card-min` 覆盖最小卡宽。 */
+.tc-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.tc-cards > * {
+  flex: 1 1 min(100%, var(--tc-card-min, 200px));
+  min-width: 0;
+}
+
+/* ── 界面透明度滑动条（设置页）──
+   原生 `<input type="range">` 只留滑块可见：轨道由外层的 div 画（底色 +
+   已选段 + 默认刻度），因为原生 track 没法按当前值分段填色。
+   滑块中心与轨道的对齐靠 `margin-top: -5px`（(4 − 14) / 2），
+   改滑块尺寸时这个值必须跟着改，否则滑块会歪在轨道上沿。 */
+.tc-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.tc-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  /* 透明：底下那层自绘轨道要透出来 */
+  background: transparent;
+}
+
+.tc-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--td-bg-color-container);
+  border: 2px solid var(--td-brand-color);
+  box-shadow: var(--shadow-subtle);
+  transition: transform 0.12s ease-out;
+}
+
+.tc-range:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.tc-range:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/* 键盘聚焦：滑块的环要看得见（原生 range 默认没有可见焦点样式） */
+.tc-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--td-brand-color-focus);
+}
+
+/* ── A44（用户反馈）：滑杆不画圆形滑块 ──
+   设置页那三条滑杆（界面透明度 / 光斑大小 / 光斑亮度）只要轨道和已选段，
+   滑块那颗圆点不再出现。
+
+   **滑块本身仍然存在**（14px 宽），只是透明。这一点很关键：拖动命中区、
+   两端各留 7px 的「滑块中心」几何（见 `.tc-range-ticks` 与 SettingsPage
+   里的 posOf）、键盘操作都依赖它。改的是「看不看得见」，不是「有没有」——
+   把宽高设成 0 会让百分比位置整体偏移 7px，已选段的末端就对不上默认刻度。
+
+   `box-shadow` 必须显式清掉：它按元素盒子绘制、不跟背景透明度走，只把
+   background 设成 transparent 会留下一个淡淡的圆形影子。 */
+.tc-range--flat::-webkit-slider-thumb {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  transform: none;
+}
+
+/* 圆点没了，键盘焦点得有个落点：整条轨道亮一圈。
+   只在 :focus-visible（键盘 Tab）出现，鼠标点按看不到。 */
+.tc-range--flat:focus-visible {
+  outline: 2px solid var(--td-brand-color);
+  outline-offset: 1px;
+  border-radius: 999px;
+}
+
+/* 覆盖上面那条 focus-visible 的滑块光环 —— 否则键盘聚焦时圆点又冒出来 */
+.tc-range--flat:focus-visible::-webkit-slider-thumb {
+  box-shadow: none;
+}
+
+/* =====================================================================
+   通用组件类
+   供业务组件直接取用，把重复的内联样式收拢成一条 class。
+   ===================================================================== */
+
+/* 通用卡片（A83：微色阶分层 + 极淡描边 + 顶部内高光）
+ *
+ * 原来是一块 #fafafa 加一圈 10% 墨的实线。现在：
+ *   · 底色往「靠前」走一级（--tc-layer-2，白底上暗 2.4%）；
+ *   · 描边降到 4.5%（--tc-edge），只在面和面恰好同色时兜底；
+ *   · 顶边加 1px 内高光（--tc-bevel）—— 上亮下暗才有厚度，
+ *     四边等亮就又变成线框了。
+ * 三样加起来是「一块浮起来的面」，而不是「一个被框住的矩形」。 */
+.tc-card {
+  background-color: var(--tc-layer-2);
+  border: 1px solid var(--tc-edge);
+  border-radius: var(--td-radius-medium);
+  box-shadow: var(--shadow-card), var(--tc-bevel);
+  transition:
+    box-shadow var(--duration-base) var(--ease-standard),
+    background-color var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard),
+    transform var(--duration-base) var(--ease-standard);
+}
+
+/* 大圆角变体：联系人卡片这类「有内容厚度」的卡片用 12px，
+   比 medium(8px) 更柔和；工具调用那种紧凑条仍用默认 medium。
+   注意本项目的圆角尺度被改写过：medium=8 / large=12 / extraLarge=16，
+   这里取 large —— extraLarge(16px) 在列表卡片上显得过于圆润。 */
+.tc-card--lg {
+  border-radius: var(--td-radius-large);
+}
+
+/* 可交互卡片（A83：hover 靠「抬起来」而不是「描一圈色」）
+ *
+ * 原来 hover 把边框转成 --td-brand-color-focus（16% 墨）—— 那是这一屏里
+ * 最粗的一条线，鼠标扫过联系人列表时每行都闪一下深框，很吵。
+ * 现在 hover 只做两件事：底色再靠前一级（layer-3）+ 投影加深。
+ * 描边仅从 4.5% 提到 7%，不参与「告诉你鼠标在哪」这件事。 */
+.tc-card--interactive {
+  cursor: pointer;
+}
+
+.tc-card--interactive:hover,
+.tc-card--interactive:focus-visible {
+  background-color: var(--tc-layer-3);
+  border-color: var(--tc-edge-strong);
+  box-shadow: var(--shadow-popup), var(--tc-bevel);
+  outline: none;
+}
+
+/* 通用列表项：hover 背景 + 激活态。
+   两者都跑在**框架面**上（会话列表、通讯录），所以用 chrome 系列的交互色。
+   沿用 --td-bg-color-component-hover(#eeeeee) 的话，在 #f0f0f0 的栏底上
+   只深 1%，鼠标划过几乎看不出反馈。 */
+.tc-list-item {
+  border-radius: var(--td-radius-medium);
+  transition:
+    background-color var(--duration-fast) var(--ease-tencent),
+    color var(--duration-fast) var(--ease-tencent);
+}
+
+.tc-list-item:hover:not(.is-active) {
+  background-color: var(--tc-hover-chrome);
+}
+
+/* A75：当前项（会话列表的「正在这个会话」、通讯录的「正在看这个 Agent」）
+ * 归到 selected 档，而不是原来更深的 0.12 —— 用户的要求是「选中回显态的
+ * 填充色要一致」，所以左侧导航的选中、会话行的选中、下拉里的选中必须是
+ * 同一个色。0.12 只留给瞬时按下（--tc-fill-pressed）。 */
+.tc-list-item.is-active {
+  background-color: var(--tc-fill-selected);
+}
+
+/* A222 / UI 收口：选中态只靠**底色**说话，不再加左侧竖线。
+ *
+ * 旧实现给 `.tc-list-item.is-active` 和设置分区的 `aria-current` 各画一条
+ * 2px 品牌色竖条（A134 从 3px 减到 2px 也只是缓解）。用户反馈这条竖线在
+ * 浅色主题里像一道黑色边条，而选中底色 `--tc-fill-selected` 已经是全应用
+ * 统一的 selected 档、足以定位当前项；设置分区更同时有淡底 + 内嵌边框 +
+ * 品牌色文字三重回显，竖条纯属重复装饰。两条规则一起删掉，让布局本身
+ * 解释状态 —— 不留 `content: none` 的空壳，免得后来者以为还在生效。 */
+
+/* ── A115 续：文本输入框（把 A83 的焦点承诺兑现到组件里）──────────────
+ *
+ * A83 建了 `--tc-focus-shadow`（「聚焦只加阴影、不动边框色」），但直到
+ * 本轮之前**一个组件都没用它** —— 各处输入框仍是手写内联
+ * `border: 1px solid var(--td-component-stroke)`，聚焦态要么没有、
+ * 要么靠 TDesign 默认的那圈蓝。令牌建了不铺开，等于没有。
+ *
+ * 这个类把三件事收在一条里：
+ *   · 常态描边走 --tc-edge（4.5% 墨）—— 与卡片的「边界保险」同一档；
+ *   · 聚焦时描边只提到 --tc-edge-strong（7%），**不加粗不变色**，
+ *     真正告诉用户「激活了」的是 --tc-focus-shadow：一层 3px 的淡晕 +
+ *     一层下投影，把输入面「抬起来」—— 这是聚焦的视觉语义（东西被拿起
+ *     来了），而不是「被标红了」（A30 的用户原话是「点一下输入框就套一圈
+ *     黑框」，那次的修法是一路压到没有任何反馈，又走到了另一个极端）；
+ *   · 没有任何品牌色参与，所以也不会和按钮的蓝抢注意力。
+ *
+ * 用法：删掉内联的 backgroundColor / border / outline，改挂这个 class。
+ * ⚠️ 不要在内联样式里再写 border —— 内联优先级高于 class，会把焦点态
+ *    的描边变化盖回去（这种失效没有报错，只是「聚焦时看起来没反应」）。 */
+.tc-input {
+  background-color: var(--td-bg-color-container);
+  border: 1px solid var(--tc-edge);
+  border-radius: var(--td-radius-default);
+  color: var(--td-text-color-primary);
+  outline: none;
+  transition:
+    box-shadow var(--duration-fast) var(--ease-tencent),
+    border-color var(--duration-fast) var(--ease-tencent);
+}
+
+.tc-input:focus {
+  border-color: var(--tc-edge-strong);
+  box-shadow: var(--tc-focus-shadow);
+}
+
+.tc-input::placeholder {
+  color: var(--td-text-color-placeholder);
+}
+
+/* 按下的一瞬间：比选中再深一档。这一档是 --tc-fill-pressed 的唯一使用者 ——
+   三档里若没有它，pressed 就成了一个没人引用的死令牌。 */
+.tc-list-item:active:not(.is-active) {
+  background-color: var(--tc-fill-pressed);
+}
+
+/* 通用图标按钮：方形圆角，尺寸统一由组件控制 */
+.tc-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--td-radius-medium);
+  transition:
+    background-color var(--duration-fast) var(--ease-tencent),
+    color var(--duration-fast) var(--ease-tencent);
+}
+
+/* A75：透明底的图标按钮，hover 走 --tc-fill-hover。
+ * 原来用 --td-bg-color-component-hover(#eeeeee) —— 在 #f0f0f0 的栏底上
+ * 只深 1%，鼠标划过去几乎没反应；而且在白卡片上是 #eee、在菜单行上是
+ * 0.06 黑，同一屏两套灰。 */
+.tc-icon-btn:hover {
+  background-color: var(--tc-fill-hover);
+  color: var(--td-text-color-primary);
+}
+
+/* 有底色的图标按钮：初始就有一层浅底，hover 时加深而不是变淡。
+   「详情」这类次要入口需要一点存在感，纯透明按钮会被忽略。
+   ⚠️ 这里**不能**换成 --tc-fill-hover：它的底是 #f5f5f5，叠一层 0.06 黑
+   会变得比常态还浅，看起来像「按下去了反而变亮」。 */
+.tc-icon-btn--filled {
+  background-color: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
+}
+
+.tc-icon-btn--filled:hover {
+  background-color: var(--td-bg-color-component-hover);
+  color: var(--td-text-color-primary);
+}
+
+/* 分区标题：走语义层级第 2 档（14 / 20 / 600）。
+   原先是 15px / 600 / 0.01em —— 参考图实测分区标题与条目主标签同为 14px，
+   分层靠字重而不是字号；15 比条目大一档会让「分区」比「内容」更抢眼。 */
+.tc-section-title {
+  font-size: var(--tc-type-section-size);
+  line-height: var(--tc-type-section-line);
+  font-weight: var(--tc-type-section-weight);
+  color: var(--tc-type-section-color);
+  letter-spacing: var(--tc-type-section-tracking);
+  /* A83：标题用 balance 而不是 pretty —— 标题最多两三行，平衡断行让
+     两行长度接近，不会出现「第二行只有两个字」的孤行。 */
+  text-wrap: balance;
+}
+
+/* A83：标题类元素统一平衡断行（正文仍是 body 上的 pretty，两者不冲突：
+   balance 优先把多行拉齐，pretty 只处理最后一行的孤字）。 */
+h1,
+h2,
+h3,
+h4 {
+  text-wrap: balance;
+}
+
+/* 语义层级第 1 档（16 / 24 / 600）：页面 / 弹窗 / 栏区主标题。
+   参考图实测弹窗标题墨迹 22px → 14.7 CSS → 取 16px；落点见 PanelHeader
+   的栏级标题与设置页弹窗（后者的文件本轮由另一条线持有，未改）。 */
+.tc-type-title {
+  font-size: var(--tc-type-title-size);
+  line-height: var(--tc-type-title-line);
+  font-weight: var(--tc-type-title-weight);
+  letter-spacing: var(--tc-type-title-tracking);
+  color: var(--tc-type-title-color);
+}
+
+/* 语义层级第 3 档（14 / 20 / 500）：条目主标签。
+   落点见 TitleBar 的应用名（它覆盖颜色为 secondary，只借字号/字重）。
+   原先是「继承外壳的 13px」—— 参考图里应用名与列表条目同属第 3 档。 */
+.tc-type-item {
+  font-size: var(--tc-type-item-size);
+  line-height: var(--tc-type-item-line);
+  font-weight: var(--tc-type-item-weight);
+  letter-spacing: var(--tc-type-item-tracking);
+  color: var(--tc-type-item-color);
+}
+
+/* 弱化说明文字：语义层级第 4 档（12 / 18 / 400）。
+   2026-11-06：颜色仍走 placeholder 令牌，但**令牌本身**按参考图抬了一档
+   （暗色 #737373 → #81858c，亮色 #a3a3a3 → #81858c）——
+   两套主题的说明文字现在是同一个中性灰，对暗色框架面 4.6:1、
+   对亮色框架面 3.55:1，两个数字都比改动前高（原 3.7 / 2.1）。 */
+.tc-hint {
+  font-size: var(--tc-type-help-size);
+  line-height: var(--tc-type-help-line);
+  font-weight: var(--tc-type-help-weight);
+  letter-spacing: var(--tc-type-help-tracking);
+  color: var(--tc-type-help-color);
+}
+
+/* 资料页的信息行容器：只在相邻行之间画分割线，首行不画。
+   用 :not(:first-child) 而不是给每行加 border-top，是为了让圆角不被
+   首行顶部的线切开。 */
+.tc-detail-rows > * + * {
+  border-top: 1px solid var(--td-component-stroke);
+}
+
+/* =====================================================================
+   液态玻璃（liquid glass）
+
+   给「浮在内容之上的那一层」用的半透明材质：群聊设置面板、Agent 详情弹窗、
+   确认框、右键菜单、悬停名片、头部下拉。它们的共同点是 —— 出现时背后的
+   东西应该还**看得见一点**（用户明确要求「有一点点透视效果」），但不能
+   糊到读不出字。
+
+   三条硬约束，都是实测出来的，改数值前先读一遍：
+
+   1. **alpha 不能低于 ~0.8**。玻璃底再透一点，压在有颜色的消息气泡或
+       图片消息上时，正文与背景的对比度会掉到 3:1 以下 —— 浅色主题下
+       尤其明显（白字变灰字只要 0.75 的 alpha）。所以取
+       浅色 0.82 / 深色 0.78：刚好透出底下的形状与色彩，字还站得住。
+   2. **必须同时写 `-webkit-backdrop-filter` 与 `backdrop-filter`**。
+       Chromium 只认带前缀的那个（Electron 用的是 Chromium），只写标准
+       属性在这里等于没写。
+   3. **半透明底要让投影帮它「落地」**。实色卡片靠底色就能看出边界，
+       半透明卡片必须靠 `--tc-glass-shadow`（含一层极淡外发光）才不会
+       像一张塑料片贴在屏幕上。
+
+   玻璃感由三层叠出来（缺一层就会变成「磨砂塑料」而不是「玻璃」）：
+       底色   半透明表面色 —— 主体
+       模糊   blur + **saturate**：提饱和让透出来的颜色更透亮，
+              只有 blur 会发灰
+       高光   inset 顶边 1px 亮线 —— 玻璃受光的那条边缘；
+              外加一圈极淡的光晕，即「一点点透视光晕」
+   ===================================================================== */
+
+/* 用法：把原位上的 `backgroundColor: var(--*-container)` + `border` 内联样式
+   删掉，改挂这个 class。**不要再在内联样式里写背景色** —— 内联优先级
+   高于 class，会把半透明底盖回实色，玻璃就失效了（且这种失效没有报错，
+   只是看起来「跟以前一样」）。 */
+.tc-glass {
+  background-color: var(--tc-glass-bg);
+  border-color: var(--tc-glass-border);
+  box-shadow: var(--tc-glass-shadow), inset 0 1px 0 var(--tc-glass-highlight);
+  -webkit-backdrop-filter: blur(var(--tc-glass-blur)) saturate(var(--tc-glass-saturate));
+  backdrop-filter: blur(var(--tc-glass-blur)) saturate(var(--tc-glass-saturate));
+}
+
+/* ── A115：弹窗（带遮罩的模态层）────────────────────────────────────
+ *
+ * 与 `.tc-glass` 的差别只在**厚度**：下拉、悬停名片这些「跟着指针走」的
+ * 浮层贴着一块具体的锚点，不需要材料感；而模态弹窗是整屏唯一的主角，
+ * 背后压着一层遮罩，用户期待它是一块「搁在界面上方的实体」。
+ *
+ * 所以这里在玻璃三件套之外补两条 inset 线（顶边受光 / 底边收光，
+ * 见 --tc-dialog-edge-* 的说明）。它们不占布局空间，却决定了这块玻璃
+ * 读作「发亮的塑料片」还是「有厚度的一块材料」。
+ *
+ * 遮罩本身也一起收在这里：`--tc-mask-soft` 是「还能看见背后」的那一档，
+ * 配半透明底才有意义 —— 实色底加深遮罩只会让界面变黑一块。 */
+.tc-dialog {
+  background-color: var(--tc-glass-bg);
+  border: 1px solid var(--tc-glass-border);
+  box-shadow:
+    var(--tc-dialog-shadow),
+    inset 0 1px 0 var(--tc-dialog-edge-top),
+    inset 0 -1px 0 var(--tc-dialog-edge-bottom);
+  -webkit-backdrop-filter: blur(var(--tc-glass-blur)) saturate(var(--tc-glass-saturate));
+  backdrop-filter: blur(var(--tc-glass-blur)) saturate(var(--tc-glass-saturate));
+}
+
+/* ── 设置弹窗的三层：遮罩背景 < 面板 < 卡片 ───────────────────────────
+ *
+ * 实测发现面板比参考图暗了一档，原因**不是**玻璃底色，而是 SettingsPage
+ * 的根节点自己内联了一层 `--tc-surface-content`（#151517）盖在玻璃上：
+ *
+ *   遮罩后画布 #0E0E0F (L* 3.0) → 面板 #151517 (L* 6.8, Δ+3.8)
+ *   → 参考图同一对是 #0A0A0B (L* 0.8) → #2C2C2E (L* 18.1, Δ+17.3)
+ *
+ * 也就是说弹窗用了「主画布」的令牌，而不是「浮起面」——属于**映射错**，
+ * 不是单纯的差值不够。因此这里把面板（根节点的内联底 + 标题栏）改回
+ * raised 档；卡片再借 `--tc-surface-raised-2/3` 拉开一档。
+ *
+ * ⚠️ 根节点与 PanelHeader 的底色都是**内联样式**（组件里写死的
+ *    `backgroundColor`），只能靠 `!important` 覆盖。本轮约定不动
+ *    `SettingsPage.tsx`（另一条线正在改主题卡图标），所以覆盖放在这里。
+ *    以后若 SettingsPage 改成走 `surface="raised"`，这两条可以删掉。
+ * ⚠️ 令牌重定义只挂在 `[data-settings-panel]` 作用域内：设置之外的
+ *    `--td-bg-color-component` 仍是 #2c2c2e（主界面输入面板、悬浮层
+ *    按参考图保持 raised 档），不会被这一档连带提亮。 */
+[data-settings-panel] > div,
+[data-settings-panel] header {
+  background-color: var(--tc-surface-raised) !important;
+}
+
+[data-settings-panel] {
+  --td-bg-color-component: var(--tc-surface-raised-2);
+  --td-bg-color-component-hover: var(--tc-surface-raised-3);
+  --td-bg-color-container-hover: var(--tc-surface-raised-2);
+  --td-bg-color-container-active: var(--tc-surface-raised-3);
+}
+
+/* 下拉浮层：settings-select.css 写的是 `--td-bg-color-container`（#1c1c1c），
+   在升档后的面板上反而比面板更暗，违反「浮层不低于面板」。这里只抬到
+   raised 档（与面板同值、不低于），选项的 hover / 选中分别走 raised-2/3，
+   仍然保持「hover < 选中」。 */
+[data-settings-panel] .opc-select__panel {
+  background-color: var(--tc-surface-raised);
+}
+
+/* A115：TDesign Dialog（动态工作流弹窗）也吃同一套立体透明阴影。
+   `!important` 是必要的 —— TDesign 的 `.t-dialog` 自己写了实色底与
+   `--td-shadow-2`，优先级与这里同级，不加 important 会被它盖掉。
+   遮罩换成 `--tc-mask-soft`：TDesign 默认那层 50% 黑配上半透明面板，
+   会让整个弹窗区域比周围暗一块，立体感反而没了。 */
+.workflow-dialog .t-dialog {
+  background-color: var(--tc-glass-bg) !important;
+  border: 1px solid var(--tc-glass-border) !important;
+  box-shadow:
+    var(--tc-dialog-shadow),
+    inset 0 1px 0 var(--tc-dialog-edge-top),
+    inset 0 -1px 0 var(--tc-dialog-edge-bottom) !important;
+  -webkit-backdrop-filter: blur(var(--tc-glass-blur)) saturate(var(--tc-glass-saturate)) !important;
+  backdrop-filter: blur(var(--tc-glass-blur)) saturate(var(--tc-glass-saturate)) !important;
+}
+
+.workflow-dialog .t-dialog__mask {
+  background-color: var(--tc-mask-soft) !important;
+}
+
+/* =====================================================================
+   应用本体玻璃（窗口级透视）
+
+   与上面的 `.tc-glass` 不是一回事：
+     · `.tc-glass` 是**应用内**浮层，模糊的是页面里压在它下面的内容；
+     · 这一块是**窗口本体**，模糊的是**桌面**——由 Windows 11 的
+       acrylic 材质（`backgroundMaterial`）在窗口背后画出来，
+       CSS 只负责把表面调成半透明，好让那层材质透上来。
+
+   为什么整块都由 `data-opc-glass` 开关控制：
+     浏览器开发态没有窗口材质，body 一旦透明就会露出浏览器的白底/黑底，
+     看起来像「界面坏了」；而 Playwright 打靶脚本也是在浏览器里跑 dist，
+     它们断言的是实色（`rgb(245, 245, 245)`）。所以默认**完全不变**，
+     只有 Electron 主进程确认材质可用时，才在 URL 上带 `?glass=1`，
+     渲染进程据此给 <html> 打标记。
+
+   alpha 的取法：
+     · 框架面（导航条 / 列表栏 / 通讯录）默认 0.72 —— 桌面透得出来，
+       但文字仍压在 0.72 的白上，对比度足够；
+     · 内容面（聊天区）默认 0.82 —— 消息正文是**长时间阅读**的地方，
+       比框架面再实一档，图片与代码块才不会跟桌面花纹打架；
+     · 抬升面（输入框 / 气泡 / 卡片 / 弹窗）默认 0.878 —— 三层里最实的一档，
+       保证「压在内容之上」的层级感。**A25 起它也参与调节**（此前是实色例外），
+       拉到底同样归零。
+
+   深色下反过来：亮 = 靠前，所以玻璃底色比内容面亮一档（与 .tc-glass 同理）。
+
+   ## 这四个 alpha 现在由设置页的滑动条统一驱动
+
+   `--opc-chrome-alpha` / `--opc-content-alpha` / `--opc-raised-alpha` /
+   `--opc-overlay-alpha` 由 `src/uiPrefs.ts` 写到 <html> 的内联样式上
+   （首帧之前就位）。四个一起变，而不是只让某一块变 —— 用户的原话是
+   「要将标题栏和主内容纳入统一管理」，A25 又补了「包括本体、消息卡片、
+   内容卡片等等」。
+
+   ⚠️ 第四个**不叫 glass 而叫 overlay**，也不等于内容面：它有独立下限 0.9
+   （A27）。浮层压的是**内容**而不是桌面，跟到 0 就会把下层正文整片透上来。
+
+   ## A24：标题条也参与了，所以范围真的是 0–100
+
+   A23 时标题条被排除在外（玻璃态下强制实色），因为那时三个窗口按钮由系统
+   画，控件区底下垫的是系统填的固定色（实测 ≈240，页面侧 ≈226），同一个
+   alpha 必然合成出两种颜色 —— 只有 alpha = 1 才同色，于是标题条只能不透明。
+
+   A24 把三个按钮改成自绘（`frame: false`），整窗每一块都由页面画，
+   于是这里不再有例外：`--tc-titlebar-surface` 直接等于 `--tc-surface-chrome`。
+   滑动条 0 = 全不透明，100 = 只剩系统 acrylic（毛玻璃本身还在，
+   所以 100 不是「窗口消失」，而是一块纯磨砂玻璃）。
+   ===================================================================== */
+
+/* 用户气泡：品牌色实心，但跟着透明度走 —— 只到 0.65 为止。
+ *
+ * 为什么这里要写死品牌色的 rgb 而不是用 `var(--td-brand-color)`：
+ * CSS 变量本身不带 alpha 通道，没法给它「套一层 alpha」。要么用
+ * `rgb(from ...)` 相对色语法（Electron 44 支持，但老内核会整条失效），
+ * 要么在这里把两个主题的品牌色各写一遍。品牌色只有两个值（#1f1f1f /
+ * #e5e5e5），写两行比赌内核版本稳。
+ *
+ * 下限 0.65 的理由见 uiPrefs.ts 的 BUBBLE_ALPHA_FLOOR：白字压在 0.5 以下
+ * 的深色气泡上会掉到 3.6:1。界面可以彻底透明，**自己说的话不行**。 */
+html[data-opc-glass='1'] .tc-bubble-user {
+  background-color: rgb(31 31 31 / var(--opc-bubble-alpha, 1));
+}
+
+html[data-opc-glass='1'].dark .tc-bubble-user {
+  background-color: rgb(229 229 229 / var(--opc-bubble-alpha, 1));
+}
+
+/* ── 浮层的磨砂底：透明之后「字还读得清」靠的是这一层 ───────────────────
+ *
+ * 气泡和卡片不需要它 —— 它们彼此不重叠，透出来的是窗口的 acrylic（已经
+ * 是模糊过的桌面），文字下面不会有第二份锐利的字。
+ *
+ * 但**浮层会压在内容上**：下拉菜单 / 弹窗背后就是消息正文。如果它们只是
+ * 半透明而不模糊，背后的字会直接穿过菜单、与菜单里的字叠在一起 —— 那才是
+ * 真正的读不清。所以这几类必须自带 backdrop-filter。
+ *
+ * ## A27：光有 blur 不够，必须有底色
+ *
+ * 上面这段注释在 A26 写的时候是「alpha 掉到 0 时它仍然是一块磨砂玻璃」，
+ * 实测证明这句话是错的：blur 只降低**细节**，不降低**对比度**。背后的
+ * 14px 正文被 blur(18px) 之后是一团灰影，灰影压在同样透明的浮层上，
+ * 观感就是「弹窗里透出乱七八糟的东西」—— 用户报的正是这个。
+ *
+ * 更关键的是：`backdrop-filter` 在**透明窗口**（本应用的常态，窗口底色是
+ * `#00000000` + 系统 acrylic）里并不可靠，实测在真实窗口里可能整块空转。
+ * 所以浮层的可读性**不能依赖 blur**，只能靠底色。
+ *
+ * 结论：底色用 `--tc-overlay-surface`（下限 0.9），blur 退化成「有则更好」。
+ * 两者同时存在时，0.9 的底把穿透压到 1.3:1 以内，blur 再抹掉剩下的形状。
+ *
+ * 不把 blur 铺到气泡上的原因：一屏几十条消息各带一层 backdrop-filter，
+ * 滚动时会明显掉帧，而收益是零（背后没有可读的东西）。
+ */
+html[data-opc-glass='1'] .t-popup__content,
+html[data-opc-glass='1'] .t-dialog,
+html[data-opc-glass='1'] .t-message,
+html[data-opc-glass='1'] .t-notification {
+  background-color: var(--tc-overlay-surface);
+}
+
+/* 深色下弹窗底比内容面亮一档（亮 = 靠前），与 `.tc-glass` 同理 */
+html[data-opc-glass='1'].dark .t-popup__content,
+html[data-opc-glass='1'].dark .t-dialog,
+html[data-opc-glass='1'].dark .t-message,
+html[data-opc-glass='1'].dark .t-notification {
+  background-color: var(--tc-overlay-surface-strong);
+}
+
+html[data-opc-glass='1'] .t-popup__content,
+html[data-opc-glass='1'] .t-dialog,
+html[data-opc-glass='1'] .t-dialog__body,
+html[data-opc-glass='1'] .t-message,
+html[data-opc-glass='1'] .t-notification {
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+}
+
+html[data-opc-glass='1'].dark .t-popup__content,
+html[data-opc-glass='1'].dark .t-dialog,
+html[data-opc-glass='1'].dark .t-dialog__body,
+html[data-opc-glass='1'].dark .t-message,
+html[data-opc-glass='1'].dark .t-notification {
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+}
+
+/**
+ * 关闭光斑（A28）。
+ *
+ * 用 `display:none` 而不是删掉 React 节点：这层是纯视觉装饰，
+ * 挂载与否由 CSS 一句话决定，省掉一次重渲染，也避免开关时
+ * 「元素重新插入导致 pointermove 监听重建」的那一帧抖动。
+ * 开关本身由 JS 在 <html> 上写 `data-opc-glow="0"`（见 uiPrefs.applyGlow）。
+ */
+html[data-opc-glow='0'] .tc-cursor-glow {
+  display: none;
+}
+
+.tc-cursor-glow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: var(--tc-glow-size);
+  height: var(--tc-glow-size);
+  margin-left: calc(var(--tc-glow-size) / -2);
+  margin-top: calc(var(--tc-glow-size) / -2);
+  border-radius: 50%;
+  pointer-events: none;
+  /* 压在板块之上、弹窗蒙层（50）之下：光斑不该照亮一个正在「隔离」页面的蒙层 */
+  z-index: 45;
+  opacity: 0;
+  transition: opacity 220ms var(--ease-tencent);
+  will-change: transform, opacity;
+  background: radial-gradient(
+    circle at center,
+    var(--tc-glow-core) 0%,
+    transparent 60%
+  );
+  -webkit-backdrop-filter: var(--tc-glow-filter);
+  backdrop-filter: var(--tc-glow-filter);
+  /* 中段实、外圈渐隐：镜头效果的软边，避免出现一个硬圆 */
+  -webkit-mask-image: radial-gradient(
+    circle at center,
+    #000 0%,
+    #000 26%,
+    transparent 66%
+  );
+  mask-image: radial-gradient(circle at center, #000 0%, #000 26%, transparent 66%);
+}
+
+.tc-cursor-glow[data-visible='1'] {
+  opacity: 1;
+}
+
+/* ── A28：TDesign Switch 开启态跟着透明度降档 ──────────────────────────
+ *
+ * 设置页的「鼠标光斑」开关是本项目第一个用 Switch 的地方，verify:surface
+ * 当场抓住它：TDesign 的开启态用 `--td-brand-color` 铺整块底（alpha 1.0），
+ * 而 glass 模式下 body 只是一层 0.16 的 veil —— 一颗不透光的药丸贴在
+ * 玻璃上，正是 A26 一路在收的「实色块」（上一次是主按钮和发送键）。
+ *
+ * 为什么不能改成淡底 + 品牌色边：开关上是白色圆钮（反色），跟主按钮同一
+ * 处境，没有底色可退让。所以处理方式也同款 —— 换走 `--tc-solid`，
+ * 下限 0.72（见上面 A26 按钮那一节的论证）。
+ *
+ * 只覆盖开启态：关闭态的底取自 `--td-bg-color-component`，本来就跟抬升面
+ * 一起参与透明度体系，扫不出来。
+ *
+ * ⚠️ 这条规则**不能**只写在设置页组件里：下一个人加 Switch 时不会知道
+ * 有这回事，而 verify:surface 扫的是全应用。放在全局 + 只认
+ * `.t-is-checked`，是让「以后每一个开关都自动合规」的办法。 */
+html[data-opc-glass='1'] .t-switch.t-is-checked {
+  background-color: var(--tc-solid);
+}
+
+/* ── 三个窗口按钮（A24 起由页面画）──────────────────────────────────────
+ *
+ * 尺寸照 Windows 自带控件：宽 46px、高占满标题条（40px）。落点一致，
+ * 用户不必重新学一个位置；hover 只是一层极淡的罩，按下再深一档；
+ * 关闭按钮 hover 红底白字 —— 全系统只有它带颜色，这是用户已有的预期。
+ *
+ * 为什么 hover 不做过渡：系统控件的反馈是**瞬时**的，加 150ms 过渡反而
+ * 显得迟钝。整条标题栏只有这三块会变，瞬变不会让人眼花。
+ */
+.tc-caption-btn {
+  width: var(--tc-caption-width);
+  height: 100%;
+  background-color: transparent;
+  color: var(--td-text-color-secondary);
+  /* 去掉浏览器默认的按钮外观（白底、边框、内边距）—— 不然会看到一块方块 */
+  border: 0;
+  padding: 0;
+  outline: none;
+}
+
+.tc-caption-btn:hover {
+  background-color: var(--tc-caption-hover);
+}
+
+.tc-caption-btn:active {
+  background-color: var(--tc-caption-active);
+}
+
+/* 关闭：hover 红底、字形转白。`:active` 用更深的红，跟系统一致 */
+.tc-caption-btn[data-danger='1']:hover {
+  background-color: var(--tc-caption-close-hover);
+  color: var(--tc-caption-close-glyph);
+}
+
+.tc-caption-btn[data-danger='1']:active {
+  background-color: var(--tc-caption-close-active);
+  color: var(--tc-caption-close-glyph);
+}
+
+/* 键盘用户：焦点环画在按钮内侧，不撑破标题条 */
+.tc-caption-btn:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--td-brand-color);
+}
+
+/* body 是最后一道底：它不透明，上面所有半透明表面就等于白调了。
+   `transition: color` 而不是沿用 body 上的 `background-color .3s`：
+   玻璃态下底色是「透明」，那条过渡没有意义，反而会在启动时把 body 从
+   白色淡出到透明 —— 窗口先白一下再透出桌面，正是要避免的闪。 */
+html[data-opc-glass='1'] {
+  background-color: transparent;
+}
+
+/* ── A26：body 从「透明」改成「公共底噪」 ─────────────────────────────
+ *
+ * 这是一处方向性的改动，值得说清楚为什么。
+ *
+ * 之前 body 是 transparent，页面完全靠上面那一层层半透明表面叠出质感。
+ * 拉到 100% 之后每层 alpha 都归零，透出来的就是**未经过我们控制的桌面**：
+ * 用户的壁纸可能很花、可能是深色、可能对比极强。于是每一块内容都直接
+ * 压在任意背景上 —— 白块、黑块、发黑的线，全是「底下不可预测」的症状。
+ *
+ * veil 是给整窗铺一层 12% 的中性色（浅色垫白、深色垫黑，见上面令牌段），
+ * 它有三个性质：
+ *   1. **在表面之下、acrylic 之上** —— 所以它不会盖住任何内容；
+ *   2. **12% 不改变「看得见桌面」这件事** —— 仍然是彻底透明，只是玻璃
+ *      有了自己的色调（真实玻璃本来就有折射率和微微的着色）；
+ *   3. **所有表面共享同一个底** —— 块与块之间的差异被抹平，看起来是
+ *      「一整块玻璃上有内容」，而不是「一堆贴纸贴在玻璃上」。
+ *
+ * 这就是「协调性」的机制。它不是偷偷把不透明度调回去 —— 表面 alpha
+ * 仍然是 0，veil 是另一层东西，调滑动条时它的强度反向增长（越透越需要）。
+ *
+ * 系统级毛玻璃的「排除混合层」是同一个思路：光靠模糊
+ * 不够，必须在玻璃下垫一层来保证对比度。 */
+html[data-opc-glass='1'] body {
+  background-color: var(--tc-veil);
+  transition: color 0.3s;
+}
+
+/* ── A26：文字 halo ────────────────────────────────────────────────────
+ *
+ * veil 解决不了极端情况：浅色主题 + 深色壁纸 + t=100，深色文字压在
+ * 模糊的深色桌面上就是读不清 —— 这是「文字色固定、背景不可预测」的
+ * 组合本身无解，垫多少都不够（垫到够就不是透明了）。
+ *
+ * 1px 的反向描边是这类场景的标准解法（地图、字幕、图片叠加文字都用它）：
+ * 每段文字自带一圈极淡的「自己的底」，无论背后是什么都能立住。
+ *
+ * 强度随透明度增长（t=0 时为 0，默认 28% 时约 0.17 几乎看不出），
+ * 所以正常使用下完全不影响观感，只在拉到很透时出来救命。
+ *
+ * 已知有实色底的文字不加：白 halo 落在白字上只会让字发胖。 */
+html[data-opc-glass='1'] body {
+  /* 只加 1px 一层。试过「1px 勾边 + 2px 过渡」的双层写法，对比度确实更高，
+     但正文开始发糊 —— 字边缘被白光糊掉，读起来比低对比更累。 */
+  text-shadow: 0 0 1px var(--tc-halo);
+}
+
+html[data-opc-glass='1'] .tc-btn-brand,
+html[data-opc-glass='1'] .tc-bubble-user {
+  text-shadow: none;
+}
+
+/* 弹窗蒙层：比 ConfirmDialog 的 0.45 再淡一档。
+   详情弹窗是「看一眼就走」的东西，蒙层压得太死就违背了玻璃的初衷 ——
+   背后的图片消息应该还能看出是彩色的。
+
+   2026-11-06：按亮色参考图反推校准 —— 参考图遮罩后的侧栏实测
+   #F9FAFB(249) → #BDBDBD(189)，叠在白色画布上约 26% 黑；原来的 34%
+   会压到 #A8A8A8，背景比参考图暗一档、弹窗与背景的差被放大。
+   0.26×255 ≈ 189，落点与参考图一致；深色那一档单独取 52%（见 :root.dark）。 */
+
+/* ── 按钮 ──
+   原先各处的按钮靠 `transition-opacity` + hover 改透明度来做反馈，
+   视觉上是「整块变淡」，不是腾讯那种「底色加深」。而且禁用态与 hover 态
+   容易撞在一起。这里统一成按状态切换背景色。 */
+
+.tc-btn-brand,
+.tc-btn-secondary {
+  height: var(--tc-btn-height);
+  padding: 0 var(--tc-btn-pad-x);
+  font-size: var(--tc-btn-font);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tc-btn-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--td-radius-default);
+  background-color: var(--td-brand-color);
+  color: var(--tc-on-brand);
+  transition:
+    background-color var(--duration-fast) var(--ease-tencent),
+    box-shadow var(--duration-fast) var(--ease-tencent);
+}
+
+.tc-btn-brand:hover:not(:disabled) {
+  background-color: var(--td-brand-color-hover);
+}
+
+.tc-btn-brand:active:not(:disabled) {
+  background-color: var(--td-brand-color-active);
+}
+
+.tc-btn-brand:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--td-brand-color-light);
+}
+
+.tc-btn-brand:disabled {
+  background-color: var(--td-bg-color-component-disabled);
+  color: var(--td-text-color-disabled);
+  cursor: not-allowed;
+}
+
+/* ── A26：品牌色实心按钮跟着透明度降档 ────────────────────────────────
+ *
+ * 用户报告的「打开通讯录 / 发消息 / 发送按钮」在 100% 下是黑块（浅色）
+ * 或白块（深色），根因是它们直接用 `--td-brand-color` 做 background-color，
+ * 完全绕过了透明度体系。
+ *
+ * 为什么这类**不能**改成描边或淡底：按钮上是反色文字（白字压深底），
+ * 没有底色可退让。改成淡底 + 品牌色字，主按钮就失去了「这是页面上唯一
+ * 的强动作」这个作用 —— 全部虚掉的界面会让人不知道从哪儿下手。
+ *
+ * 所以保留实心，只给一个下限 `--tc-solid`（1.0 → 0.72）。
+ *
+ * hover / active 用**叠一层 background-image** 而不是改 alpha：t=0 时
+ * 实色块已经是 alpha 1.0，alpha 没有上升空间了，只能改 RGB。叠一层
+ * 10%/18% 的同向色在两种主题下都对 —— 浅色品牌色是深的，叠黑 = 变深；
+ * 深色品牌色是浅的，叠白 = 变亮。两者都读作「按下去更实」。 */
+html[data-opc-glass='1'] .tc-btn-brand:not(:disabled) {
+  background-color: var(--tc-solid);
+}
+
+html[data-opc-glass='1'] .tc-btn-brand:hover:not(:disabled) {
+  background-color: var(--tc-solid);
+  background-image: linear-gradient(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.1));
+}
+
+html[data-opc-glass='1'] .tc-btn-brand:active:not(:disabled) {
+  background-color: var(--tc-solid);
+  background-image: linear-gradient(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.18));
+}
+
+html[data-opc-glass='1'].dark .tc-btn-brand:hover:not(:disabled) {
+  background-image: linear-gradient(rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.1));
+}
+
+html[data-opc-glass='1'].dark .tc-btn-brand:active:not(:disabled) {
+  background-image: linear-gradient(rgb(255 255 255 / 0.18), rgb(255 255 255 / 0.18));
+}
+
+/* ── A26 → A103：分栏渐隐细线已移除 ─────────────────────────────────
+ *
+ * 原来这里是 `.tc-split-hairline`：会话列表 / 通讯录右缘一条 1px 两端渐隐的
+ * alpha 线，用来在两栏**紧贴**时交代边界（A26，替代更早的控件描边误用）。
+ *
+ * A103 给各栏加了 6px 的缝与圆角之后，边界改由几何（缝 + 圆角）承担 ——
+ * 线不仅多余，还会在圆角卡片右侧留一道竖痕。故整条规则删除。
+ * `--tc-split` / `--tc-split-alpha` 令牌暂时保留：它们记录的是「随透明度
+ * 增长的分栏强度」这套算法，日后再需要画分隔线时直接取用，不必重新推。
+ */
+/* ── A26：彩色图标块（快速创建模板 / 自定义 Agent 的图标）──────────────
+ *
+ * 40×40 的饱和色块是 100% 透明度下视觉重量最集中的东西 —— 面积不大，
+ * 但因为饱和度最高，比大块的白卡还跳（用户报的「设置页 Agent 图标块」
+ * 实测是 rgb(14,122,140) / rgb(0,168,112) 两块纯色）。
+ *
+ * 处理方式与消息流里的用户头像一致：按 `--opc-t` 从「实色 + 白图标」
+ * 插值到「16% 淡底 + 同色图标」。t=0 时结果与原来**完全一致**，
+ * 不会改掉用户已经认可的那一档观感；t=1 时只剩一块淡淡的色晕。
+ *
+ * 颜色由调用方通过内联 `--tile` 传入 —— 每个模板的色不一样，写不进 CSS。
+ * 图标用 `currentColor` 继承这里的 color，所以不要给 Icon 传 color="white"。
+ */
+.tc-tile {
+  background-color: color-mix(
+    in srgb,
+    var(--tile) calc((1 - var(--opc-t, 0)) * 100%),
+    color-mix(in srgb, var(--tile) 16%, transparent)
+  );
+  color: color-mix(in srgb, #fff calc((1 - var(--opc-t, 0)) * 100%), var(--tile));
+}
+
+/* 品牌色版本（设置页主题卡选中态的图标块）：同样的插值，只是颜色固定取品牌色。
+   与 .tc-tile 分开是因为图标色要取 `--tc-on-brand`（深色主题下它不是白色），
+   而不是写死的 #fff。 */
+.tc-chip-brand {
+  background-color: color-mix(
+    in srgb,
+    var(--td-brand-color) calc((1 - var(--opc-t, 0)) * 100%),
+    var(--td-brand-color-light)
+  );
+  color: color-mix(
+    in srgb,
+    var(--tc-on-brand) calc((1 - var(--opc-t, 0)) * 100%),
+    var(--td-brand-color)
+  );
+}
+
+/* =====================================================================
+   版本更新徽标（2026-11-29）—— 详情页「版本」行的检查结论。
+
+   颜色纪律：只认既有三色令牌（警告橙 / 成功绿 / 错误红）+ color-mix
+   透明化，不造新色、不写死 rgba（与全站暗色纪律一致）。字号走
+   --text-caption（11px）—— 徽标是「行内补充证据」，不能比 13px 正文响。
+   五态：--update（橙，落后于官方）/ --latest（绿，真实查过才许出现）/
+   --failed（红，检查动作本身失败）/ --muted（灰，无来源或版本线存疑）。
+   ===================================================================== */
+.tc-ver-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 10px;
+  margin-left: 10px;
+  border-radius: 999px;
+  font-size: var(--text-caption);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.tc-ver-badge--update {
+  color: var(--td-warning-color);
+  background-color: color-mix(in srgb, var(--td-warning-color) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--td-warning-color) 35%, transparent);
+}
+/* 「有更新」徽标的可点形态（2026-11-29 一键代跑升级）：形状不变，只加
+   可点性反馈——hover 浮现底色加深，按钮语义由 <button> 本身承载。 */
+button.tc-ver-badge--action {
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+button.tc-ver-badge--action:hover {
+  background-color: color-mix(in srgb, var(--td-warning-color) 22%, transparent);
+}
+/* 静默升级中（2026-11-29 夜）：旋转箭头 + 闪烁，颜色用 info 蓝令牌，
+   与「有更新」橙、「已是最新」绿区分开——这是在跑的动作，不是结论。 */
+.tc-ver-badge--upgrading {
+  color: var(--td-text-color-secondary);
+  background-color: color-mix(in srgb, var(--td-text-color-secondary) 10%, transparent);
+  border: 1px solid var(--tc-edge);
+}
+.tc-ver-spin {
+  animation: tc-spin 1.2s linear infinite;
+}
+@keyframes tc-ver-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.tc-ver-badge--upgrading {
+  animation: tc-ver-pulse 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tc-ver-spin, .tc-ver-badge--upgrading { animation: none; }
+}
+.tc-ver-badge--latest {
+  color: var(--td-success-color);
+  background-color: color-mix(in srgb, var(--td-success-color) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--td-success-color) 32%, transparent);
+}
+.tc-ver-badge--failed {
+  color: var(--td-error-color);
+  background-color: color-mix(in srgb, var(--td-error-color) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--td-error-color) 35%, transparent);
+}
+.tc-ver-badge--muted {
+  color: var(--td-text-color-placeholder);
+  background-color: color-mix(in srgb, var(--td-text-color-placeholder) 10%, transparent);
+  border: 1px solid var(--tc-edge);
+}
+/* 检查来源小字：徽标下面那行「上次检查 N 前 · 来源 npm xxx」。
+   11px 与徽标同档；颜色占位档 —— 它是证据说明，不是正文。 */
+.tc-ver-src {
+  display: block;
+  margin-top: 5px;
+  font-size: var(--text-caption);
+  color: var(--td-text-color-placeholder);
+}
+
+/* 次要按钮：微色阶底 + 极淡描边，hover 时底色浮现（A83）
+ * 描边从 10% 降到 7%（--tc-edge-strong）：按钮需要「看得出是控件」，
+ * 所以没有降到卡片那档 4.5%；但也不再是一条实线。 */
+.tc-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--td-radius-default);
+  /* A124：底色从 `--tc-layer-1` 改成透明，与 TDesign 的 `variant="outline"` 同一档。
+   * 之前同一个「取消」按钮在两个弹窗里一个是浅灰实底、一个是透明描边 ——
+   * 用户说的「填充不一致」就是这一处。次操作靠**描边**表达，不靠底色；
+   * 悬停才给底（下面那条 hover），这样静止时整屏只有一种「能点的框」语言。 */
+  background-color: transparent;
+  color: var(--td-text-color-primary);
+  border: 1px solid var(--tc-edge-strong);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.tc-btn-secondary:hover:not(:disabled) {
+  background-color: var(--tc-layer-3);
+  border-color: var(--tc-edge-strong);
+}
+
+.tc-btn-secondary:focus-visible {
+  outline: none;
+  border-color: var(--td-brand-color);
+  box-shadow: 0 0 0 2px var(--td-brand-color-light);
+}
+
+.tc-btn-secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ── 可选卡片（场景 / Agent 选择）──
+   用 2px 边框而不是「1px 边框 + 选中时加粗」，避免选中瞬间卡片尺寸跳动。
+   未选中是白底 + 浅灰边，hover 转品牌淡色边；选中由组件用 inline 覆盖边框色。 */
+.tc-choice-card {
+  cursor: pointer;
+  /* A83：2px 保留（尺寸稳定性，见上），颜色降到 7%。
+     选中的 2px 品牌色由组件 inline 覆盖 —— 那是**语义态**，不是装饰线。 */
+  border: 2px solid var(--tc-edge-strong);
+  border-radius: var(--td-radius-large);
+  background-color: var(--tc-layer-1);
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.tc-choice-card:hover {
+  border-color: var(--td-brand-color-focus);
+}
+
+.tc-choice-card:focus-visible {
+  outline: none;
+  border-color: var(--td-brand-color);
+  box-shadow: 0 0 0 2px var(--td-brand-color-light);
+}
+
+/* 选中态统一托起一层阴影，让「已选」不只靠颜色区分 */
+.tc-choice-card.is-selected {
+  box-shadow: var(--shadow-card);
+}
+
+/* ── 警示文字色 ──
+   TDesign 的 warning 基色（#ed7b2f）放在淡橙底上做正文对比度不足，
+   深色模式下更是直接糊掉。这里给一个「浅色用深棕、深色用亮橙」的成对值。 */
+
+/* ===== TDesign Select 选择器 ===== */
+/* A83：下拉触发器的描边降到 --tc-edge-strong（7%），hover 也不再转品牌色。
+ * 品牌色在本项目是近黑，`border-color: brand` 等于「点一下就多一圈黑框」，
+ * 这正是 A30 用户反馈的那件事；把可点性交给底色（下面 .opc-chip-select
+ * 的 hover 填充）比交给描边更安静。 */
+.t-select__wrap {
+  background-color: var(--td-bg-color-component) !important;
+  border-color: var(--tc-edge) !important;
+  border-radius: var(--td-radius-default) !important;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard) !important;
+}
+
+.t-select__wrap:hover {
+  border-color: var(--tc-edge-strong) !important;
+}
+
+/* A30（用户反馈）：聚焦时**不要描边**。
+ *
+ * 原先是「边框转品牌色 + 2px 柔光」，本意是提示焦点位置；但聊天区底部
+ * 一次就并排放着模型选择器和权限选择器，点其中任何一个，那颗按钮立刻
+ * 亮起一圈深色光环，而用户点它只是为了展开下拉 —— 焦点提示反而成了噪音。
+ *
+ * 保留 hover 的边框变化（那是「可以点」的提示），只把 focus 态还原成
+ * 与常态完全一致的边框与投影。键盘可达性由 `button:focus-visible` 那条
+ * 全局规则负责（下拉触发器是 button，Tab 过去仍有焦点环）。
+ *
+ * A83 补充：下拉触发器**仍然不发光**。它不是文本框，点开下拉是「展开
+ * 菜单」而不是「进入编辑」，抬升语义在这里不成立。焦点阴影只给真正的
+ * 输入面（见下面 .t-input 的 focus 规则与 t-chat-sender 那一段）。 */
+.t-select__wrap.t-is-focused {
+  border-color: var(--tc-edge) !important;
+  box-shadow: none !important;
+}
+
+/* 输入框本体（A83）
+ *
+ * 底色仍是 --td-bg-color-component：它本身就是一层 4% 的色阶（白底上的
+ * #f5f5f5），已经完成了「这里是一块可输入的凹陷面」的表达，不需要再加线。
+ * 变的是描边：10% 墨 → 4.5%（--tc-edge）。原来那条线比底色深一倍多，
+ * 一眼看过去是「白框黑边」，现在是「一块浅灰面」。
+ *
+ * 聚焦（见下）：边框只从 4.5% 提到 7%，**不再转品牌色**，改由阴影把
+ * 输入面抬起来一层 —— 这是 A30「不要一圈黑框」与「必须有焦点反馈」
+ * 之间的那个解。 */
+.t-input {
+  background-color: var(--td-bg-color-component) !important;
+  border-color: var(--tc-edge) !important;
+  color: var(--td-text-color-primary) !important;
+  border-radius: var(--td-radius-default) !important;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-out) !important;
+}
+
+.t-input:hover {
+  border-color: var(--tc-edge-strong) !important;
+}
+
+.t-input.t-is-focused,
+.t-input:focus-within {
+  /* 边框**保持** --tc-edge 不变：聚焦时界面变的是高度，不是颜色。
+     这正是「用阴影替代高亮」的字面要求 —— 任何边框色变化都会重新引入
+     A30 抱怨过的那圈框（哪怕只是从 4.5% 变到 7%）。 */
+  box-shadow: var(--tc-focus-shadow) !important;
+}
+
+/* 例外：Select 内部那个 `.t-input` 是**触发器**不是文本框。
+ * TDesign 的 Select 用 `.t-select-input > .t-input` 画边框，所以上面的
+ * focus 规则会连带命中它 —— 不排除的话，点开权限下拉，那个假输入框
+ * 会亮起一圈阴影，A30 的问题原样复发。 */
+.t-select-input .t-input,
+.t-select-input .t-input:hover,
+.t-select-input .t-input.t-is-focused,
+.t-select-input .t-input:focus-within {
+  box-shadow: none !important;
+  border-color: var(--tc-edge) !important;
+}
+
+.t-input__inner {
+  color: var(--td-text-color-primary) !important;
+  background: transparent !important;
+}
+
+.t-input__inner::placeholder {
+  color: var(--td-text-color-placeholder) !important;
+}
+
+.t-select-input {
+  background-color: transparent !important;
+}
+
+.t-select-input__wrap {
+  color: var(--td-text-color-primary) !important;
+}
+
+.t-select-input .t-input__suffix-icon {
+  color: var(--td-text-color-secondary) !important;
+}
+
+/* Tooltip 不许挡鼠标（A123 实测）
+ *
+ * 输入框底部的两颗芯片（权限模式 / 思考强度）都带一个 `placement="top"` 的
+ * 说明气泡，而它们的下拉也是**向上**展开的。于是悬停芯片 → 气泡浮在芯片正上方
+ * → 点开下拉 → 最后一颗选项正好落在气泡底下。实测那颗「全放行」选项被一个
+ * 144×32 的 `.t-popup.t-tooltip` 盖住，且它自己的 `pointer-events` 是 `auto` ——
+ * 真鼠标点下去命中的是气泡，选项收不到 click，看起来就是「下拉里点了没反应」。
+ *
+ * 判据：气泡是纯文字说明，全站 9 处 Tooltip 的 content 里没有任何可交互元素
+ * （已逐个扫过 `<Tooltip>` 块），所以让它完全不吃指针是安全的。
+ *
+ * 只打 `.t-popup.t-tooltip`，**不要**打在共用的 `.t-popup__content` 上 ——
+ * 那个类下拉、Popconfirm、Dropdown 都在用，它们里面是有可点内容的。 */
+.t-popup.t-tooltip {
+  pointer-events: none;
+}
+
+/* Select 下拉弹窗（也覆盖 Tooltip / Popconfirm / Dropdown —— TDesign 的
+   弹层族共用 `.t-popup__content` 这个面板）
+ *
+ * A27：底色从 `--td-bg-color-container` 换成 `--tc-overlay-surface`。
+ * 前者跟的是「抬升面」，t=100 时归零；弹层是**压在内容之上**的那一类，
+ * 必须走 0.9 下限。这里的 `!important` 是为了压掉 TDesign 的行内/组件样式，
+ * 所以换变量也只能在这一条里换。 */
+.t-popup__content {
+  background-color: var(--tc-overlay-surface) !important;
+  /* A83：弹层用 --tc-edge-strong（7%）。弹层压在内容之上，是唯一还需要
+   * 「明确边界」的一类面 —— 但它靠的是投影 + 内高光，描边只是最后一层
+   * 保险，所以取 7% 而不是原来的 10% 实线。 */
+  border: 1px solid var(--tc-edge-strong) !important;
+  border-radius: var(--td-radius-medium) !important;
+  box-shadow: var(--td-shadow-2), var(--tc-bevel) !important;
+}
+
+.t-select__list {
+  background-color: transparent !important;
+  padding: 4px !important;
+}
+
+.t-select-option {
+  color: var(--td-text-color-primary) !important;
+  background-color: transparent !important;
+  border-radius: var(--td-radius-small) !important;
+  margin: 2px 0 !important;
+}
+
+/* A75：下拉选项的悬停/选中统一到 --tc-fill-* 两档。
+ *
+ * 原来 hover 走 --td-bg-color-component-hover(#eeeeee)，是我们自绘菜单行
+ * （--tc-hover-chrome）之外的**第二套灰**：同一屏里「模型菜单的行」和
+ * 「权限下拉的行」hover 起来不是一个颜色。而选中态用的是
+ * --td-brand-color-light，浅色下正好也是 0.06 —— 于是**选中与悬停同色**，
+ * 用户看到的「选中回显」其实只是鼠标恰好停在上面。
+ *
+ * 现在：hover = --tc-fill-hover(0.06)、selected = --tc-fill-selected(0.10)。
+ * 选中比悬停深一档，鼠标划过已选中项时也不会「变浅」。 */
+.t-select-option:hover,
+.t-select-option.t-is-hover {
+  background-color: var(--tc-fill-hover) !important;
+}
+
+.t-select-option.t-is-selected {
+  background-color: var(--tc-fill-selected) !important;
+  color: var(--td-brand-color) !important;
+}
+
+/* 选中项被 hover 时保持 selected 档：不能被 hover 的浅色盖回去。 */
+.t-select-option.t-is-selected:hover {
+  background-color: var(--tc-fill-selected) !important;
+}
+
+/* ===== Select 下拉弹窗增强 =====
+   A73 起模型选择器不再是 TDesign Select（换成自绘 ModelSelectPopup），
+   所以这里只剩权限模式选择器一条。原来给模型选择器写的那几条
+   （.model-select-popup …）随组件一起删掉，不留死规则。 */
+.permission-select-popup .t-select__list {
+  padding: 4px !important;
+}
+
+.permission-select-popup .t-select-option {
+  padding: 6px 10px !important;
+  border-radius: var(--td-radius-small) !important;
+  margin: 1px 0 !important;
+}
+
+/* 权限下拉的几何收窄（内边距/圆角/间距），配色继承上面两条 A75 规则，
+   这里不再重复写色 —— 一处改、两处生效。 */
+.permission-select-popup .t-select-option:hover,
+.permission-select-popup .t-select-option.t-is-hover {
+  background-color: var(--tc-fill-hover) !important;
+}
+
+.permission-select-popup .t-select-option.t-is-selected {
+  background-color: var(--tc-fill-selected) !important;
+  color: var(--td-brand-color) !important;
+}
+
+/* 同上：选中项 hover 时保持 selected 档。缺了这条，鼠标一划过当前档位，
+   底色就从 0.10 掉回 0.06，看起来像「选中被取消了」。 */
+.permission-select-popup .t-select-option.t-is-selected:hover {
+  background-color: var(--tc-fill-selected) !important;
+}
+
+/* 模型、思考强度、权限三个选择弹窗共用同一套面板几何与行节奏。
+   背景继续走 --tc-overlay-surface：尊重透明度设置，同时保留至少 0.9 的
+   可读底色；模型弹窗是自绘面板，其余两个由 TDesign 渲染。 */
+.opc-choice-panel {
+  background-color: var(--tc-overlay-surface);
+  border: 1px solid var(--tc-edge-strong);
+  border-radius: var(--td-radius-large);
+  box-shadow: var(--shadow-popup), var(--tc-bevel);
+  -webkit-backdrop-filter: blur(var(--tc-glass-blur)) saturate(var(--tc-glass-saturate));
+  backdrop-filter: blur(var(--tc-glass-blur)) saturate(var(--tc-glass-saturate));
+}
+
+.opc-choice-popup .t-popup__content {
+  border-radius: var(--td-radius-large) !important;
+  box-shadow: var(--shadow-popup), var(--tc-bevel) !important;
+}
+
+.opc-choice-popup .t-select__list {
+  padding: 6px !important;
+}
+
+.opc-choice-popup .t-select-option {
+  min-height: 34px;
+  padding: 6px 10px !important;
+  border-radius: var(--td-radius-medium) !important;
+  margin: 2px 0 !important;
+}
+
+/* Select 触发器 —— medium 尺寸高度修正 */
+.t-select-input--borderless .t-input,
+.t-select-input.t-input--medium,
+.t-select .t-input--medium {
+  min-height: 32px !important;
+  font-size: 13px !important;
+}
+
+/* ===== 输入框底部的「芯片式」选择器（A74）=====
+ *
+ * 用户反馈：思考强度 / 权限模式两颗下拉自带边框和灰底，跟左边那颗自绘的
+ * 模型触发器（无边框、透明底）并排时「不是一个体系」；字号也不一致
+ * （自绘 11px、TDesign 14px）。
+ *
+ * 做法：TDesign Select 开 `borderless`，再用这一条把三件事对齐 ——
+ *   1. 背景透明 + 无边框，hover 时才浮出一层浅底（与自绘触发器同一反馈）；
+ *   2. 字号 = --text-body(13px)，与浮层里的选项行同档；
+ *   3. 圆角 8px、左右内边距 8px，与自绘触发器同几何。
+ *
+ * ⚠️ 用 `.opc-chip-select` 这个自有类限定作用域，不要去改 `.t-select` 全局 ——
+ * 设置页 / 新对话页还有别的下拉，它们需要保留边框（那里是表单，不是工具条）。
+ */
+/* A75：外层壳必须**透明**。
+ *
+ * TDesign 给 `.t-select__wrap` 铺了 --td-bg-color-component(#f5f5f5)，而我们
+ * 只把内层 `.t-input` 改成了透明 —— 于是两颗 Select 芯片底下其实一直压着
+ * 一块 #f5f5f5，只是它和输入区的 #fafafa 只差 5 个色阶，肉眼几乎看不出。
+ *
+ * 看不出来不等于没问题：悬停时「壳 + 内层」各叠一层 0.06，合成出来是
+ * 0.12 —— 比左边那颗自绘模型触发器（单层 0.06）明显深一档，并排就能看出
+ * 三颗芯片不是一套。壳透明后只剩内层一层，三颗完全同色。 */
+.opc-chip-select {
+  background-color: transparent !important;
+}
+
+.opc-chip-select .t-input {
+  border: 0 !important;
+  background-color: transparent !important;
+  border-radius: 8px !important;
+  padding: 0 8px !important;
+  font-size: var(--text-body) !important;
+  color: var(--td-text-color-primary) !important;
+  transition: background-color 0.15s ease;
+}
+
+/* A75：三颗芯片的「悬停 / 展开」必须与左边那颗自绘触发器完全同步。
+ *
+ * 底色只认两个信号：
+ *   · `:hover`                                —— 鼠标在
+ *   · `.t-select-input--popup-visible`        —— 弹层真的开着
+ * 自绘那颗对应的是 `[aria-expanded='true']`。
+ *
+ * ⚠️ **不能用 `t-is-focused`**。TDesign 关掉弹层后仍把这个类留在触发器上
+ * （输入框还持有焦点），实测按 Esc 关闭后模型芯片立刻回落到透明、而两颗
+ * Select 芯片一直亮着 0.06 —— 三颗并排，一颗亮一颗不亮。
+ * 焦点只负责「不要描边、不要投影」，不负责底色。 */
+.opc-chip-select .t-input:hover,
+.opc-chip-select .t-select-input--popup-visible .t-input,
+.opc-chip-select .t-input[aria-expanded='true'],
+.opc-chip-select[aria-expanded='true'] .t-input {
+  background-color: var(--tc-fill-hover) !important;
+  box-shadow: none !important;
+}
+
+/* 焦点态：只清描边与投影，不上底色（理由见上）。 */
+.opc-chip-select .t-input--focused,
+.opc-chip-select .t-input.t-is-focused,
+.opc-chip-select .t-input:focus-within {
+  box-shadow: none !important;
+}
+
+/* 自绘的模型触发器（不是 TDesign Select，没有 .t-input 这一层）。
+ * 它的底色完全由这个类决定 —— 早先靠 Tailwind 的
+ * `hover:bg-[var(--tc-hover-chrome)]`，那条是**非 important**，
+ * 在 TDesign 的 `.t-select .t-input--medium` 一族规则面前优先级不够，
+ * 于是三颗芯片里只有它 hover 不亮、展开后也不亮。 */
+.opc-chip {
+  background-color: transparent;
+  transition: background-color var(--duration-fast) var(--ease-tencent);
+}
+
+.opc-chip:hover,
+.opc-chip[aria-expanded='true'] {
+  background-color: var(--tc-fill-hover);
+}
+
+/* ===== 开关型按钮的三态（A75）=====
+ *
+ * 附件回形针、群成员面板的「邀请」、群设置里的「邀请」都是**开关**：
+ * 常态透明、悬停浮一层、展开时常亮一层。
+ *
+ * 这些按钮原来把 `backgroundColor` 写在**内联 style** 里
+ * （`open ? brand-light : 'transparent'`），而内联样式的优先级高于
+ * Tailwind 的 `hover:bg-[...]` 类 —— 结果就是「悬停完全没有反馈」，
+ * 并且展开时的底色是 --td-brand-color-light、别的选中项也是它，
+ * 一旦那个令牌变了，这里会漏改。
+ *
+ * 现在三态全部收在这里，组件只负责打 data 标记 + aria-expanded。
+ * 用 aria-expanded 而不是另起一个 data-open：这个属性本来就该有
+ * （屏幕阅读器要知道这是个可展开的开关），不必再发明一个。
+ */
+[data-attach-toggle],
+[data-invite-toggle],
+[data-settings-invite-toggle] {
+  background-color: transparent;
+}
+
+[data-attach-toggle]:hover,
+[data-invite-toggle]:hover,
+[data-settings-invite-toggle]:hover {
+  background-color: var(--tc-fill-hover);
+}
+
+[data-attach-toggle][data-has-attachment='1'],
+[data-invite-toggle][aria-expanded='true'],
+[data-settings-invite-toggle][aria-expanded='true'] {
+  background-color: var(--tc-fill-selected);
+}
+
+/* 前缀图标与文字之间的呼吸：TDesign 默认给的是 8px，这里收到 4px，
+   否则「图标 + 两个字 + 箭头」在 120px 里挤成一条 */
+.opc-chip-select .t-input__prefix {
+  margin-right: 4px !important;
+}
+
+.opc-chip-select .t-input__suffix {
+  margin-left: 2px !important;
+  color: var(--td-text-color-secondary) !important;
+}
+
+/* ===== TDesign Button 按钮 ===== */
+.t-button--variant-outline {
+  border-color: var(--td-component-stroke) !important;
+  color: var(--td-text-color-primary) !important;
+  background-color: transparent !important;
+}
+
+.t-button--variant-outline:hover {
+  border-color: var(--td-brand-color) !important;
+  color: var(--td-brand-color) !important;
+  background-color: var(--td-brand-color-light) !important;
+}
+
+.t-button--variant-text {
+  color: var(--td-text-color-secondary) !important;
+  background-color: transparent !important;
+}
+
+/* A75：文字按钮是透明底的，hover 与其它透明控件同一档（0.06 黑）。
+ * 原来写 #eeeeee —— 在白卡片上和 0.06 几乎一样，但落在 #fafafa 的容器上
+ * 就明显偏亮，和旁边的图标按钮并排能看出差别。 */
+.t-button--variant-text:hover {
+  color: var(--td-text-color-primary) !important;
+  background-color: var(--tc-fill-hover) !important;
+}
+
+/* A116（用户反馈）：「暗色模式下，图标、文字使用亮白色，不要灰色，例如刷新
+ * 按钮图标及文案……亮色模式下同理」。
+ *
+ * 设置页「登录配置」右上角那颗「刷新」是 variant="text"，默认前景走上面的
+ * secondary（深色 #a3a3a3 / 浅色 #737373）—— 它是这一屏里最该被点的按钮，
+ * 却比正文还淡。提到 primary（深色 #fafafa / 浅色 #171717）。
+ *
+ * ## 为什么不用内联 style
+ *
+ * 上面那条 `.t-button--variant-text` 带 `!important`，而内联样式**没有**
+ * !important 时压不过类规则的 !important（CSS 级联：!important 声明 >
+ * 普通内联声明）。在 SettingsPage 里写 `style={{ color: primary }}` 实测
+ * 无效，仍是 #a3a3a3 —— verify-a116-ui 的 [3] 组就是先红后绿的。
+ *
+ * ## 为什么只放这一颗
+ *
+ * text 按钮全应用还有「取消」「编辑」「删除」等，它们是真的次要操作，
+ * 一起提亮会让主次不分。所以用属性选择器按用途放行，不动通用档。 */
+.t-button--variant-text[data-refresh-login] {
+  color: var(--td-text-color-primary) !important;
+}
+
+/* 「base 档按钮」中性化 —— 但**主按钮豁免**（A124）
+ *
+ * 这条原来无差别命中所有 `.t-button--variant-base`，本意是「不要腾讯默认的蓝按钮」。
+ * 但本项目的 `--td-brand-color` 早就被重写成近黑（浅 #1f1f1f / 深 #e5e5e5），
+ * 蓝色根本不存在了 —— 中性化只剩下副作用：`theme="primary"` 的「创建 / 保存」
+ * 被压成和 outline 的「取消」一样的浅灰底，**主操作失去主次**。
+ * 用户这轮说的「按钮填充不一致」，量出来就是这个（实测两颗按钮底色都是 #f5f5f5）。
+ *
+ * 豁免后主按钮走 `--td-brand-color` 实心 + `--tc-on-brand` 反色文字，
+ * 与项目自有的 `.tc-btn-brand`（发起群聊「完成」、资料页「发消息」）同一套语言 ——
+ * 全站从此只有一种「主按钮长什么样」。 */
+.t-button--variant-base:not(.t-button--theme-primary) {
+  background-color: var(--td-bg-color-component) !important;
+  color: var(--td-text-color-primary) !important;
+  border-color: var(--td-component-stroke) !important;
+}
+
+.t-button--variant-base.t-button--theme-primary {
+  background-color: var(--td-brand-color) !important;
+  color: var(--tc-on-brand) !important;
+  border-color: var(--td-brand-color) !important;
+}
+
+.t-button--variant-base.t-button--theme-primary:hover:not(:disabled) {
+  background-color: var(--td-brand-color-hover) !important;
+  border-color: var(--td-brand-color-hover) !important;
+}
+
+/* 禁用态要退回中性灰：黑底灰字在浅主题上看着仍可点，是最难查的「假可点」 */
+.t-button--variant-base.t-button--theme-primary:disabled {
+  background-color: var(--td-bg-color-component-disabled) !important;
+  color: var(--td-text-color-disabled) !important;
+  border-color: var(--td-bg-color-component-disabled) !important;
+}
+
+/* 玻璃态：主按钮同样要走 `--tc-solid` 下限（A26 的结论，理由见那里）。
+ * 上面那组用了 `!important`，所以这里也必须带 —— 否则特异性/顺序都赢不了 important，
+ * 症状是「界面能透明，唯独主按钮在 100% 下是一块死黑」。 */
+html[data-opc-glass='1'] .t-button--variant-base.t-button--theme-primary:not(:disabled) {
+  background-color: var(--tc-solid) !important;
+  border-color: transparent !important;
+}
+
+html[data-opc-glass='1'] .t-button--variant-base.t-button--theme-primary:hover:not(:disabled) {
+  background-color: var(--tc-solid) !important;
+  background-image: linear-gradient(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.1));
+}
+
+html[data-opc-glass='1'].dark .t-button--variant-base.t-button--theme-primary:hover:not(:disabled) {
+  background-image: linear-gradient(rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.1));
+}
+
+.t-button--variant-base:hover {
+  background-color: var(--td-bg-color-component-hover) !important;
+}
+
+/* ===== 审批卡的操作按钮（P-2，2026-11-18 一次点击改造） =====
+ *
+ * 为什么必须带 !important + 专属类：上面 `variant-base` / `variant-text`
+ * 两条规则用 !important 把按钮统一压成中性灰（A124 的「全站只有一种主按钮」
+ * 语言）。审批卡的拒绝类按钮**例外**——危险色文字本身携带语义：
+ *   拒绝 = 危险色文字 · 「始终拒绝」= 同色描边。
+ *
+ * 内联 style 压不过 !important（A116 实测过），所以收敛到这里，用
+ * 同权重但位置在后、且作用域限定 `.tc-permission-option` 的规则覆盖。
+ * 离开审批卡，其它按钮仍走上面的中性规则 —— 这不是全局改皮肤。
+ *
+ * 几何（原 24 高 / 12px 字号的「刻意 24 档」随两步决策一起退役）：
+ * 2026-11-18 起决策按钮是这张卡的提交级动作，走 A124 的 32 档令牌
+ * （高 --tc-btn-height / 字号 --tc-btn-font = --text-body-lg 14px，
+ * 满足 P-2「13.5px 起，用 DESIGN-SYSTEM 档位」—— 8 档里没有 13.5，
+ * 取其上的按钮文字档，不新造第九档）。间距由组件的 gap-2=8px。
+ * verify-a128-permission-ui.mjs 会在浏览器里逐项量，被现有样式带跑就红。 */
+.tc-permission-option.t-button--variant-base,
+.tc-permission-option.t-button--variant-outline,
+.tc-permission-option.t-button--variant-text {
+  height: var(--tc-btn-height) !important;
+  padding: 0 var(--tc-btn-pad-x) !important;
+  font-size: var(--tc-btn-font) !important;
+  font-weight: 500 !important;
+  border-radius: var(--td-radius-default) !important;
+}
+
+.tc-permission-option[data-permission-kind='reject_once'],
+.tc-permission-option[data-permission-kind='reject_always'] {
+  color: var(--td-error-color) !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
+}
+
+.tc-permission-option[data-permission-kind='reject_always'] {
+  border-color: var(--td-error-color-1) !important;
+}
+
+.tc-permission-option[data-permission-kind='reject_once']:hover,
+.tc-permission-option[data-permission-kind='reject_always']:hover {
+  color: var(--td-error-color-hover) !important;
+  background-color: var(--td-error-color-1) !important;
+}
+
+/* 兜底路径的 allow 档（目录没有双 allow 档时的原样按钮：CLI 两档 / ACP 单
+   always / 无 options）保留颜色语义：绿 = 允许，与拒绝的红对照。
+   三个合成动作按钮带 data-permission-action，下面一组把它盖成中性描边。 */
+.tc-permission-option[data-permission-kind='allow_once'] {
+  color: #fff !important;
+  background-color: var(--td-success-color) !important;
+  border-color: var(--td-success-color) !important;
+}
+
+.tc-permission-option[data-permission-kind='allow_once']:hover:not(:disabled) {
+  background-color: var(--td-success-color-hover) !important;
+  border-color: var(--td-success-color-hover) !important;
+}
+
+.tc-permission-option[data-permission-kind='allow_always'] {
+  color: var(--td-success-color) !important;
+  background-color: transparent !important;
+  border-color: var(--td-success-color) !important;
+}
+
+/* 三个一次点击动作（仅本次允许 / 本会话允许 / 永久允许）：效果稿 16 号图是
+   无默认选中的中性描边档 —— 摆默认选中等于替用户预支决定，颜色也不再
+   抢戏（「永久」这颗的重量写在 title 的边界说明里，不靠描红）。 */
+.tc-permission-option[data-permission-action] {
+  color: var(--td-text-color-primary) !important;
+  background-color: transparent !important;
+  border-color: var(--td-component-stroke) !important;
+}
+
+.tc-permission-option[data-permission-action]:hover:not(:disabled) {
+  background-color: var(--tc-fill-hover) !important;
+}
+
+/* ===== 审批卡容器（2026-11-18 内嵌化，原 A132 右下角浮层退役） =====
+ *
+ * 形态：消息流里的一张卡（挂 ChatMessages 的消息列末尾、输入框上方），
+ * 与消息列同宽、随内容滚动 —— 输入框完整可见，正是 P-1 要的效果。
+ * 原浮层的 fixed / z-index / 玻璃三件套全部不再适用：内嵌卡不是 overlay，
+ * 可读性走四档表面 —— 底色 `--tc-surface-raised`（深色比内容面亮一档），
+ * 边界 `--tc-edge`（浅色下与内容面同色，DESIGN-SYSTEM 1.4 的「边界保险」
+ * 正是这场景）。不再挂 .tc-glass，`verify:overlay` 的 alpha 量测自然不再含它。 */
+.tc-permission-dock {
+  border-radius: var(--td-radius-large);
+  border: 1px solid var(--tc-edge);
+  background-color: var(--tc-surface-raised);
+  padding: 12px 16px;
+}
+
+/* 命令整段可读：默认最多 4 行，超出交给「展开全部」，不再 truncate 成省略号。
+   截断即假授权 —— 看不清就点了允许。
+   ⚠️ 字号与行高都走令牌：max-height 由它们算出来，改字号时行数不会偷偷变成 3 行或 5 行。
+   ⚠️ 内边距必须在**这里**声明，不能靠 JSX 上的 `p-2`：全局是 `box-sizing: border-box`，
+   max-height 含内边距，只算 4 行字高会实得 3.1 行（实测 72px 高 / 18px 行高 / 16px 内边距）。
+   上下各 8px 由 `--tc-cmd-pad` 一处给出，算式才自洽。 */
+.tc-permission-cmd {
+  --tc-cmd-lines: 4;
+  --tc-cmd-pad: 8px;
+  padding: var(--tc-cmd-pad);
+  font-family: var(--font-mono);
+  font-size: var(--text-secondary);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  max-height: calc(var(--text-secondary) * 1.5 * var(--tc-cmd-lines) + var(--tc-cmd-pad) * 2);
+  overflow: hidden;
+}
+
+.tc-permission-cmd[data-expanded='true'] {
+  max-height: 240px;
+  overflow: auto;
+}
+
+/* ===== TDesign Tag 标签 ===== */
+.t-tag {
+  background-color: var(--td-bg-color-component) !important;
+  color: var(--td-text-color-secondary) !important;
+  border-color: var(--td-component-stroke) !important;
+}
+
+.t-tag--variant-outline,
+.t-tag--variant-light-outline {
+  background-color: transparent !important;
+  border-color: var(--td-component-stroke) !important;
+  color: var(--td-text-color-secondary) !important;
+}
+
+/* ===== TDesign Tooltip 提示 ===== */
+.t-tooltip .t-popup__content {
+  background-color: var(--td-bg-color-container) !important;
+  color: var(--td-text-color-primary) !important;
+  border: 1px solid var(--td-component-stroke) !important;
+}
+
+.t-tooltip__arrow::before {
+  background-color: var(--td-bg-color-container) !important;
+  border-color: var(--td-component-stroke) !important;
+}
+
+/* ===== ChatSender 样式 =====
+ *
+ * ⚠️ A26 修正：这一段此前**大半是死代码**，这次实测才发现。
+ *
+ *   · `<t-chat-sender>` 是 custom element，标签名是 `t-chat-sender`，
+ *     **不存在** `.t-chat-sender` 这个 class —— 所有带这个 class 的后代
+ *     选择器从来没匹配到任何元素。
+ *   · 它 shadow root 里真实存在的 part 名是
+ *     `t-chat__input` / `t-chat__input__content` / `t-chat__input__textarea__wrapper`
+ *     / `t-chat__input__footer` / `t-chat__input__actions__*` 这一套；
+ *     原来写的 `container` / `textarea` / `send-btn` 在 DOM 里是 `no-element`
+ *     （逐条注入 `outline: 3px solid rgb(255,0,255)` 验证过）。
+ *
+ * 后果之一就是用户报的「输入框是白块」：视觉上那个盒子是
+ * `::part(t-chat__input__content)`，它自带 `background: #fff`（浅色）/
+ * `transparent`（深色）—— 深色下恰好没事，所以只有浅色暴露出来。
+ * 这个硬编码只能用 `::part()` 盖，CSS 变量进不去。
+ */
+t-chat-sender {
+  /* 这几个变量组件确实会读（实测有效）。
+     ⚠️ `--td-chat-sender-btn-bg` 组件**不读** —— 注入了也没反应。
+     发送键的颜色实际由 `--td-brand-color` 决定，见文件末尾的玻璃态覆盖。 */
+  --td-chat-sender-bg: var(--td-bg-color-component) !important;
+  --td-chat-sender-border-color: var(--td-component-stroke) !important;
+  --td-chat-sender-text-color: var(--td-text-color-primary) !important;
+  --td-chat-sender-placeholder-color: var(--td-text-color-placeholder) !important;
+  width: 100% !important;
+}
+
+/* 输入框本体：真正带底色、边框、圆角的是这一层（不是 `t-chat__input`） */t-chat-sender::part(t-chat__input__content) {
+  background-color: var(--td-bg-color-component) !important;
+  /* A93：描边整圈去掉（用户反馈「输入框的边缘太粗」）。
+   *
+   * 这条线一路降过两次：A83 从 10% 降到 4.5%，仍然是一圈看得见的框。
+   * 问题的根不在浓度而在**结构** —— 输入区同时有「4% 底色阶 + 1px 描边 +
+   * 一层投影」三样东西在画同一个边界，叠起来就是「一圈粗边」。
+   *
+   * 现在只留底色 + 投影：底色负责「这是一块可输入的平面」，投影负责「它
+   * 浮在消息流之上」。0.045 的描边在 1.5 倍缩放的屏幕上会被抗锯齿摊成两像素
+   * （用户在 1625px 宽的截图里看到的就是这个），去掉之后边界由填充色直接
+   * 交代，没有半透明像素。
+   *
+   * ⚠️ 不要再把 border-color 改回 --tc-edge：这条规则的作用就是把「框」去掉，
+   *    加回去等于回退本改动。焦点态同理（见下面 :focus-within）。 */
+  border-color: transparent !important;
+  border-radius: 16px !important;
+  /* 输入框是页面视觉重心之一，给一层极淡投影把内容区和输入区分开 */
+  box-shadow: var(--shadow-card) !important;
+  transition:
+    border-color var(--duration-base) var(--ease-standard),
+    background-color var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-out) !important;
+}
+
+/* A30（用户反馈）：点击输入框不要**描边**。
+ *
+ * 原先这里给 `:focus-within` 加了「边框转品牌色 + 3px 柔光」，于是每次
+ * 点进聊天框，整个输入区就被一圈深色光晕包住 —— 而输入框是页面里最常被
+ * 点的元素，这个提示出现的频率高到变成干扰。
+ *
+ * A83 修订：A30 当时把焦点态压成了「与常态完全一致」，代价是**没有任何
+ * 焦点反馈** —— 长页面里滚动到输入区，看不出它已经被激活。现在按用户的
+ * 新要求「用阴影替代高亮」补回来：
+ *   · 边框颜色**不动**（仍是 4.5%，A30 的核心诉求是不出现深色框）；
+ *   · 只把投影从「贴地」换成「抬起」——3px/4.5% 的极淡晕 + 更深的下投影。
+ * 换句话说，聚焦时界面变的是**高度**，不是颜色。 */
+t-chat-sender::part(t-chat__input__content):focus-within {
+  /* A93：焦点态也不描边。原来这里写的是 var(--tc-edge)，边框去掉之后
+     若留着这条，聚焦瞬间会凭空长出一圈边 —— 正好是 A30 用户投诉的形状。 */
+  border-color: transparent !important;
+  box-shadow: var(--tc-focus-shadow) !important;
+}
+
+/* footer-prefix 是 light DOM 的 slot 内容，后代选择器在这里有效。
+   （原来那条 `::part` 版 footer 高度规则已删：它从未生效过，
+   贸然让它生效会把 footer 从 32px 撑到 40px，属于与本轮无关的布局改动。） */
+t-chat-sender [slot='footer-prefix'] {
+  display: flex !important;
+  align-items: center !important;
+  gap: var(--space-2) !important;
+}
+
+/* 输入区里的下拉（模型 / 权限 / 生图模型与尺寸）：**不描边**。
+ *
+ * A30（用户反馈）：点这三处时边框会转成品牌色（`--td-brand-color` 在本项目
+ * 是近黑 #1f1f1f），看起来就是「一点就多一圈黑框」。而点开下拉时鼠标必然
+ * 停在按钮上，所以那条 `:hover` 边框实际上是在每次点击时触发 —— 用户感知
+ * 到的就是「点击描边」，不是「悬停高亮」。
+ *
+ * 处理：边框恒为常态色，可点性改由**底色**表达（hover 略微加深）。
+ * 作用域锁在 footer-prefix 内 —— 设置页等处的 Select 仍保留边框高亮，
+ * 那里一行只有一个下拉，不存在「一点就黑一圈」的观感问题。 */
+/* A75：这条原来给壳铺了 --tc-hover-chrome，但内层 `.t-input` 也铺了一层，
+   两层叠起来是 0.12 —— 比自绘的模型触发器（0.06）深一倍，三颗芯片并排
+   一眼能看出深浅不一。底色现在只由内层一层承担（见 .opc-chip-select），
+   壳恒为透明；这条只负责把边框和投影钉死。 */
+t-chat-sender [slot='footer-prefix'] .t-select__wrap:hover,
+t-chat-sender [slot='footer-prefix'] .t-select__wrap.t-is-focused {
+  border-color: var(--td-component-stroke) !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* A35（用户反馈）：上一条只按 `.t-select__wrap` 兜，实测**不够**。
+ *
+ * TDesign 的 Select 触发器实际是 `.t-select-input > .t-input` 这一层在画边框，
+ * `.t-select__wrap` 只是外层壳。于是上面那条规则改的是壳（壳本来就没边框），
+ * 真正的 `.t-input:hover` 仍由第 1673 行的全局规则改成品牌色 —— 点开下拉时
+ * 鼠标必然停在触发器上，看到的就是「一点就黑一圈」。
+ *
+ * 这里把**每一层**都按常态色钉死：`.t-input`（边框实际所在）、`.t-select-input`
+ * （TDesign 加 t-is-focused 的地方）、以及内层 `<input>` 的浏览器焦点环。
+ * 可点性只由底色表达（hover 时 --tc-hover-chrome 轻微加深）。 */
+t-chat-sender [slot='footer-prefix'] .t-input,
+t-chat-sender [slot='footer-prefix'] .t-input:hover,
+t-chat-sender [slot='footer-prefix'] .t-input.t-is-focused,
+t-chat-sender [slot='footer-prefix'] .t-input:focus-within,
+t-chat-sender [slot='footer-prefix'] .t-select-input,
+t-chat-sender [slot='footer-prefix'] .t-select-input:hover,
+t-chat-sender [slot='footer-prefix'] .t-select-input.t-is-focused,
+t-chat-sender [slot='footer-prefix'] .t-select__wrap,
+t-chat-sender [slot='footer-prefix'] .t-select__wrap:hover,
+t-chat-sender [slot='footer-prefix'] .t-select__wrap.t-is-focused {
+  border-color: var(--td-component-stroke) !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* 内层真正的 `<input>`（filterable 的模型选择器会渲染一个）：
+ * 浏览器默认的 :focus-visible 焦点环画在它身上，也要一并去掉。
+ * 只针对输入类控件，`button:focus-visible` 那条全局规则不受影响 ——
+ * 键盘 Tab 到发送键、@ 成员 chip 时仍然有焦点环。 */
+t-chat-sender [slot='footer-prefix'] input:focus,
+t-chat-sender [slot='footer-prefix'] input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* ===== 聊天气泡 ===== */
+/* 用户气泡用**纯品牌色**，不做渐变。
+   原先写的是「同色相微渐变」，但两端取的是品牌色和品牌 hover 色 ——
+   这两个色明度差太大，渐变出来是一整块偏艳的亮色，跟导航栏、权限标签
+   放在一起像两套品牌色。
+   纯色反而更稳，也更接近 IM 里「我的消息」那种一块实色的观感。 */
+.tc-bubble-user {
+  background-color: var(--td-brand-color);
+  color: var(--tc-on-brand);
+  border-radius: var(--tc-radius-panel) var(--tc-radius-panel) 4px var(--tc-radius-panel);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 8px -2px var(--td-brand-color-light);
+  /* A136：字号与行高必须与助手正文**同档**。
+   *
+   * 改之前这里没有 font-size，于是用户气泡吃的是 TDesign 的默认 16px，
+   * 而助手正文是 A113 定的 14px —— 实测（1080×800，真 Chrome）：
+   *   用户气泡 16px / 26px，助手正文 14px / 24.5px。
+   * 结果是一段话问出去比答回来还大，整屏里最响的是问题。
+   *
+   * 层级不该靠字号分：这里靠**对齐 + 底色**（右对齐深底 vs 左对齐浅底）
+   * 已经足够，两边同档才读得顺 —— 长会话里来回切换字号，眼睛要重新适应。
+   *
+   * 为什么是 `--text-body-lg`(14px) 而不是把正文抬到 16px：A113 明确把正文
+   * 降到 14px 是为了「行内 code 别比正文还跳」，抬回去等于推翻它；而且
+   * 16px 不在 8 档语义里（DESIGN-SYSTEM 的 16 档是 `--text-title-lg`，
+   * 语义是标题）。要更大的阅读档得先加一条令牌并说明为什么现有档不够。 */
+  font-size: var(--text-body-lg);
+  line-height: var(--leading-loose);
+}
+
+.tc-bubble-assistant {
+  /* A83：气泡底色走微色阶，描边降到 4.5%。 */
+  background-color: var(--tc-layer-1);
+  color: var(--td-text-color-primary);
+  border-radius: 14px 14px 14px 4px;
+  border: 1px solid var(--tc-edge);
+  box-shadow: var(--shadow-subtle), var(--tc-bevel);
+  /* A136：同上。markdown 正文的 `::part(md_p)` 自己写了 14px / var(--leading-loose)，
+   * 这一行管的是**没有走 markdown 的纯文本回答**（以及还没解析出块的那一帧）——
+   * 不写它就又回到 16px，表现为「流式刚开始时字大一号、解析完缩回去」。 */
+  font-size: var(--text-body-lg);
+  line-height: var(--leading-loose);
+}
+
+/* 消息入场（A83：加高斯模糊）
+ *
+ * 原来只有「上浮 6px + 淡入」。位移是对的（东西落到位），但纯位移少了
+ * 「对上焦」这一步 —— 新消息从虚到实，读起来才像「文字正在被写出来」，
+ * 而不是「一块 DOM 被插进来」。
+ *
+ * blur 只加在入场这一帧：4px → 0，250ms。它是**一次性**的，不参与
+ * 流式更新（流式文字由 .tc-type-char 逐字负责），所以不会每帧重糊。
+ *
+ * ⚠️ 不要给常驻元素加 filter：filter 会创建独立的合成层，长会话里
+ * 每条消息一个层，滚动会掉帧。这里只在 keyframes 里出现，动画结束即
+ * 回到 `none`。 */
+@keyframes tc-msg-in {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+.tc-msg-enter {
+  animation: tc-msg-in var(--duration-slow) var(--ease-out) both;
+}
+
+/* ===== A83：打字机 —— 高斯模糊渐显 + 字符错开 =====
+ *
+ * 用法：`<TypingText text={...} />`（src/components/TypingText.tsx）。
+ * 组件只给**本次新增**的字符套这个类，已经显示过的字符是纯文本 ——
+ * 所以 ① 不会随流式更新反复重播；② 长文本不会积累成千上万个 span。
+ *
+ * 三个参数都是有理由的：
+ *   · blur(3px)：再大会糊成一团（中文字形密度高，5px 就认不出笔画），
+ *     再小看不出「对上焦」；3px 在 13–14px 正文上刚好。
+ *   · translateY(0.12em)：1.5px 左右的轻微上浮。与 blur 同向（虚 + 低），
+ *     看起来是「从纸面下面浮上来」。不用缩放：缩放会让字宽变化，
+ *     正在排版的段落会左右抖。
+ *   · 每字 14ms、上限 8 个字（112ms）的错开：更快就看不出「错开」，
+ *     更慢会明显拖在流式输出后面。上限 8 是为了让「一次来 30 个字」
+ *     （补帧 / 断线续传）不至于排队半秒才显示完。
+ *
+ * 用 inline-block：filter 对跨行的 inline 元素在部分排版路径下不生效；
+ * 换成 inline-block 后每个字独立成盒，模糊才稳定。代价是拉丁词可能在
+ * 中间断行 —— 所以 TypingText 会**按词切分拉丁文**，只有 CJK 按字切。 */
+@keyframes tc-type-in {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+    transform: translateY(0.12em);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+.tc-type-char {
+  display: inline-block;
+  white-space: pre;
+  animation: tc-type-in 320ms var(--ease-out) both;
+  /* 动画期间才需要提层：结束即释放，避免每个字常驻一个合成层 */
+  will-change: filter, opacity, transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-type-char {
+    animation: none;
+    will-change: auto;
+  }
+  .tc-msg-enter {
+    animation: none;
+  }
+}
+
+/* 思考过程折叠块：比正文再退一层的克制样式 */
+/* A35：思考块也去卡片化。
+ *
+ * 用户的原话是「AI 的执行过程不要用这种框」。思考块是执行过程的**第一段**，
+ * 早先它是一整块带底色的圆角卡片（比工具步骤还重），于是「已思考 2s」
+ * 和下面那串步骤一个像卡片、一个像列表，两种语言混在同一段过程里。
+ * 现在它和 `.tc-step` 用同一套语言：一行浅色小字 + 悬停浮现的淡底，
+ * 展开的正文是一块等宽明细（与 `.tc-step-detail` 同规格）。 */
+.tc-thinking {
+  color: var(--td-text-color-secondary);
+  background-color: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.tc-thinking > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 2px 4px;
+  margin-left: -4px;
+  border-radius: 6px;
+  color: var(--td-text-color-placeholder);
+  /* 2026-10-30：11px → 14px（过程流全局同号、行高统一 1.7） */
+  font-size: var(--text-body-lg);
+  line-height: 1.7;
+  transition: background-color var(--duration-fast) var(--ease-tencent);
+}
+
+.tc-thinking > summary:hover {
+  background-color: var(--tc-hover-chrome);
+  color: var(--td-text-color-secondary);
+}
+
+.tc-thinking > div {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--td-text-color-primary) 3%, transparent);
+  font-size: var(--text-body-lg);
+  line-height: 1.7;
+  font-style: italic;
+  color: var(--td-text-color-placeholder);
+}
+
+/* ── 思考块（方案 A：左细线铺开）──────────────────────────────────────
+ *
+ * 语义：「原 Agent 给什么，前端就展示什么」。三种能力状态必须长得不一样：
+ *   raw      完整推理链 → 头部「思考 · Ns · N 字」+ 正文沿左细线铺开
+ *   summary  只有摘要   → 头部挂「摘要」角标，别让人以为看到了完整思维链
+ *   未提供   不渲染 —— ThinkingView 只在存在 thinking 块时被调用，不留空壳
+ *
+ * 为什么用左细线而不是卡片：同一屏里还有工具轨迹、diff、权限提示，思考再套一层
+ * 卡片会把「过程」压得比「答案」重。13px 正体 + 一档灰（secondary）是「能读」
+ * 与「不抢戏」之间的取值 —— 上一版是 12px 斜体 placeholder，用户读不动。
+ *
+ * `.tc-thinking` 这个类名**同时保留**：`verify-a36` 按它数「轨迹之外的开头
+ * 思考」的条数，改名会让那条断言静默空转（与 `.tc-bubble-assistant` 同一类
+ * 情况）。这里的选择器写成 `.tc-thinking.tc-think`（两个类），特异性高于
+ * 上面单类的同名声明，所以按顺序与按特异性都能覆盖。
+ *
+ * 轨迹内的嵌套思考（AgentTrace 的 ThinkingNode）只带 `.tc-thinking`，
+ * 规格不变 —— 它缩进挂在一个工具步骤下面，空间本就有限。
+ */
+/* 块与块之间的间距由父级 flex 的 gap 承担，这里不再自己加外边距 */
+.tc-thinking.tc-think {
+  color: var(--td-text-color-secondary);
+}
+
+.tc-thinking.tc-think > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 0 -4px;
+  padding: 2px 6px 2px 4px;
+  border-radius: 6px;
+  /* 2026-10-30：12px/1.5 → 14px/1.7（过程流全局同号、行高统一） */
+  font-size: var(--text-body-lg);
+  line-height: 1.7;
+  color: var(--td-text-color-secondary);
+  list-style: none;
+  transition: background-color var(--duration-fast) var(--ease-tencent);
+}
+
+/* 折叠时头部不留 8px 下边距（那 8px 是「头部 → 正文」的间距，只有展开才需要） */
+.tc-thinking.tc-think[open] > summary {
+  margin-bottom: 8px;
+}
+
+.tc-thinking.tc-think > summary:hover {
+  background-color: var(--tc-hover-chrome);
+}
+
+.tc-thinking.tc-think > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tc-thinking.tc-think > summary > svg {
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.tc-think-title {
+  font-weight: 500;
+}
+
+.tc-think-meta {
+  color: var(--td-text-color-placeholder);
+  /* 2026-10-30：11px → 继承（14px），与头部同号 */
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 只有摘要时的角标：明确标注，避免被当成完整推理链 */
+.tc-think-badge {
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--td-brand-color);
+  background-color: color-mix(in srgb, var(--td-brand-color) 10%, transparent);
+}
+
+/* 正文：浅灰圆角卡片 + secondary（2026-10-30 改版：取代左细线）。
+   特异性写成两个类 + 一个类，压过上面 `.tc-thinking > div`（单类 + 元素）
+   的 italic/placeholder 规格。字号 `--text-body-lg`(14px) —— 与答案正文**同档**：
+   层级由「灰卡 + secondary 色 + 折叠」三重表达，不再靠字号压。 */
+.tc-thinking.tc-think > .tc-think-body {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: var(--text-body-lg);
+  /* 2026-10-30：1.75 → 1.7，与整条过程流统一 */
+  line-height: 1.7;
+  font-style: normal;
+  background-color: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
+}
+
+/* ===== 上下文占用元信息（2026-12-03）=====
+ *
+ * 位置：助手气泡底部那一行小字（`14 秒 · 本轮 14.6k · 上下文 1.5%`）。
+ *
+ * 它替掉的是原来那个灰底调试胶囊
+ * `contextUsage · 14578 / 1000000（上下文占用，非本轮消耗）`：
+ * 内部枚举名露在界面上、原始数字要用户自己除一遍、还和元信息行重复。
+ *
+ * 三档配色只在**有分母**时生效（0–60 中性 / 60–85 琥珀 / 85+ 警戒橙红）。
+ * 没有分母就只显示 `上下文 14.6k`，连条都不画 —— 一条没有刻度的进度条
+ * 只会让人以为「快满了」。
+ */
+.tc-ctx {
+  /* 与前面的「本轮 14.6k」同一行，靠间距分开，不加分隔符（已经有 · 了） */
+  margin-left: 0.5em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375em;
+  /* 悬浮详情用的是原生 title，光标给一点提示 */
+  cursor: help;
+  white-space: nowrap;
+}
+
+.tc-ctx[data-ctx-level='warning'] {
+  color: var(--td-warning-color);
+}
+
+.tc-ctx[data-ctx-level='danger'] {
+  color: var(--td-error-color);
+}
+
+/* 微型条：只表达「占了多少」，与过程流时间轴那根条无关（别混用 is-* 类） */
+.tc-ctx-meter {
+  display: inline-block;
+  width: 28px;
+  height: 3px;
+  border-radius: 999px;
+  background-color: var(--td-bg-color-component);
+  overflow: hidden;
+  /* 基线对齐到文字中段，不然 3px 的条会贴在字脚 */
+  vertical-align: middle;
+}
+
+.tc-ctx-meter i {
+  display: block;
+  height: 100%;
+  /* 1% 的占用也要看得见：4px 是这条能表达「有」的最小宽度（--space-1） */
+  min-width: var(--space-1);
+  border-radius: inherit;
+  background-color: var(--td-text-color-placeholder);
+  transition: width 200ms ease;
+}
+
+.tc-ctx[data-ctx-level='warning'] .tc-ctx-meter i {
+  background-color: var(--td-warning-color);
+}
+
+.tc-ctx[data-ctx-level='danger'] .tc-ctx-meter i {
+  background-color: var(--td-error-color);
+}
+
+/* ── A33：答案全宽（去卡片化）────────────────────────────────────────
+ *
+ * 回答正文不再被气泡卡片包住，直接铺满消息列宽，
+ * 底部用一行图标承载复制 / 赞踩 / 重新生成 / 分享 / 分支。
+ *
+ * `.tc-bubble-assistant` 这个类名**保留**：它是「助手正文块」的语义锚点，
+ * 多个打靶脚本按它数消息条数；但视觉上不再是气泡 —— 底色、描边、圆角、
+ * 阴影全部撤掉。
+ *
+ * 用双类选择器而非 `!important`：与 `.tc-bubble-assistant` 特异性相同时
+ * 靠先后顺序也能赢，但打靶脚本里曾出现过「规则被追加到文件末尾」的情况，
+ * 这里显式提高特异性，避免将来又被单类规则盖回去。
+ */
+.tc-bubble-assistant.tc-answer {
+  background-color: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  /* A113：降一档。容器色是兜底 —— shadow 里 ::part 覆盖不到的零星文本
+     （例如错误提示、备注行）会继承它，若这里仍是 primary，那些文字会比
+     正文还重，在一片灰里特别跳。 */
+  color: var(--td-text-color-secondary);
+  /* A34：长代码行不再把整列撑宽 —— 列本身已有 min-w-0，
+     这里再把答案块钉在父宽度内，并允许超长串断行。 */
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* 消息操作行：默认低对比，鼠标移上去才提亮。
+ *
+ * 常驻高对比会让每条回答底下挂一排图标，长会话里非常吵；但完全隐藏
+ * （hover 才出现）又会让用户根本不知道有这些能力 —— 折中成「看得见、
+ * 不抢戏」，hover 时提亮到正文级对比度。 */
+.tc-actions {
+  /* 2026-11-15：0.5 → 0.62。操作行从正文下方 30px 收到 6px 之后，它离正文更近、
+     更像这一条回答的一部分；常驻 0.5 在浅底上几乎看不见图标轮廓。 */
+  opacity: 0.62;
+  transition: opacity var(--duration-fast) var(--ease-tencent);
+}
+
+.tc-actions:hover,
+.tc-actions:focus-within {
+  opacity: 1;
+}
+
+/* A55：用户消息操作行默认**完全隐藏**，只有鼠标移到那条用户消息上
+   （或键盘聚焦其中）时才淡入并可点。
+   悬停目标是外层 .tc-user-msg 整列（气泡 + 按钮行），不是气泡本身 ——
+   两者之间有 8px 间距，监听整列能让鼠标从气泡移向按钮的途中不闪断。
+   pointer-events 跟着一起关：隐藏状态不该挡住气泡上的文本选择。 */
+.tc-actions-user {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tc-user-msg:hover .tc-actions-user,
+.tc-user-msg:focus-within .tc-actions-user {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.tc-act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* 26 → 28：图标仍是 15px，只放大点击热区；与状态行 minHeight 24 + mt 6 同高 */
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--td-radius-small);
+  background: transparent;
+  color: var(--td-text-color-placeholder);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-tencent),
+    color var(--duration-fast) var(--ease-tencent),
+    transform var(--duration-fast) var(--ease-tencent);
+}
+
+.tc-act-btn:hover {
+  background-color: var(--tc-hover-chrome);
+  color: var(--td-text-color-primary);
+}
+
+.tc-act-btn:active {
+  transform: scale(0.94);
+}
+
+/* 赞 / 踩的选中态。只在本会话内有效（组件内存），刷新即忘 */
+.tc-act-btn[data-active='true'] {
+  color: var(--td-brand-color);
+}
+
+/* 键盘可达性：图标按钮没有文字，必须给可见的焦点环 */
+.tc-act-btn:focus-visible {
+  outline: 2px solid var(--td-brand-color);
+  outline-offset: 1px;
+}
+
+/* 代码块复制回显（2026-11-15）。
+ *
+ * Cherry 的复制按钮在 Markdown 的 Shadow DOM 里，它自带反馈是把 `i.ch-icon-copy`
+ * 换成 `ch-icon-ok` —— 而这套字体从未随 JS 包加载（见 cherryCodeIcon.ts），
+ * 所以点完屏幕上什么都不变。这里由 AnswerMarkdown 在宿主容器上渲染一个气泡，
+ * 绝对定位到按钮左侧；图标临时换勾也由它负责。
+ *
+ * 1.6s 的动画里前 10% 淡入、后 20% 淡出：用户看到的是「闪一下」，不是常驻标签。
+ * pointer-events: none 保证气泡不挡代码选择与下一次点击。 */
+.tc-copy-flash {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #1f2329;
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: tc-copy-flash 1.6s var(--ease-tencent) both;
+}
+
+/* 失败时只换底色：文案本身已经说明问题，不需要再加一个图标 */
+.tc-copy-flash[data-ok='0'] {
+  background: var(--td-error-color);
+}
+
+@keyframes tc-copy-flash {
+  0% {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  10% {
+    opacity: 1;
+    transform: none;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 流式状态行的呼吸灯（A34）：实心核 + 向外扩散的环，同周期 1.8s。
+   比原来的「缩放脉冲 + 行尾三点」更克制：一个指示器只做一件事。 */
+@keyframes tc-breathe {
+  0%,
+  100% {
+    transform: scale(0.72);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.05);
+    opacity: 1;
+  }
+}
+
+@keyframes tc-ripple {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.55;
+  }
+  75%,
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.tc-live-dot {
+  position: relative;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+}
+
+/* 轨迹汇总行的「结果未回传」标记（A125）。与行内圆点同一套语言：
+   空心圈 = 不确定，不用绿勾也不用红叉。 */
+.tc-unknown-dot {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1.5px var(--td-text-color-placeholder);
+}
+
+.tc-live-core {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  animation: tc-breathe 1.8s var(--ease-tencent) infinite;
+}
+
+.tc-live-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  animation: tc-ripple 1.8s ease-out infinite;
+}
+
+/* 操作行里代码按钮前的细分隔线 */
+.tc-act-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background-color: var(--td-component-stroke);
+  flex-shrink: 0;
+}
+
+/* 代码语言小字（ts · bash）：弱化到几乎只是注释 */
+.tc-code-langs {
+  margin-left: 4px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--td-text-color-placeholder);
+  white-space: nowrap;
+}
+
+/* 选区工具条（A34）：portal 到 body，fixed 定位 */
+.tc-sel-toolbar {
+  position: fixed;
+  z-index: 60;
+  transform: translate(-50%, -100%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background-color: #1f2328;
+  color: #fff;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+.tc-sel-toolbar::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: #1f2328;
+}
+
+/* 选区靠近窗口顶部时，工具条翻到下方，箭头方向也跟着翻 */
+.tc-sel-toolbar--below::after {
+  top: auto;
+  bottom: 100%;
+  border-top-color: transparent;
+  border-bottom-color: #1f2328;
+}
+
+.tc-sel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tc-sel-btn:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+.tc-sel-sep {
+  width: 1px;
+  height: 14px;
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+/* 尊重系统的「减少动态效果」：呼吸灯停在一个静止的实心点 */
+@media (prefers-reduced-motion: reduce) {
+  .tc-live-core,
+  .tc-live-ring {
+    animation: none;
+  }
+
+  .tc-live-ring {
+    opacity: 0;
+  }
+}
+
+/* 输入区文字：`t-textarea` 自带一层 shadow root，`::part()` 不能跨两层，
+   所以原来那条 `::part(textarea)` 从来无效。实测 textarea 背景本来就是
+   transparent、文字色走 `--td-chat-sender-text-color`，这里不需要规则。 */
+
+/* ── A26：发送键跟着透明度降档 ────────────────────────────────────────
+ *
+ * 用户报的「发送按钮黑块（浅色）/ 白块（深色）」就是这颗 28×28 的圆。
+ *
+ * 它藏了两层 shadow：t-chat-sender → t-button → button[part=t-button]。
+ * `::part()` 不能跨两层，而 `--td-chat-sender-btn-bg` 组件又不读（实测
+ * 注入后按钮毫无变化）。唯一有效的闸门是 `--td-brand-color` —— 注入
+ * rgb(1,2,3) 后按钮确实变成了 rgb(1,2,3)。
+ *
+ * 所以这里覆盖品牌色本身，作用域锁在 t-chat-sender 内，页面别处的品牌色
+ * 不受影响。hover / active 必须一起给：不给的话 t=100 时鼠标移上去会从
+ * 0.72 突然跳到 1.0，一颗圆在玻璃上「啪」地变实。
+ *
+ * 2026-12-02 补：上面那条只管**有内容时的 focus 态**（品牌底 + 反色图标）。
+ * 输入框空着时走 default 态，组件读的是另外两个变量：
+ *   --td-chat-input-button-default-bg    = --td-bg-color-secondarycomponent
+ *   --td-chat-input-button-default-color = --td-bg-color-container
+ * 这两个在玻璃 100% 档 alpha 都归零 → 底色和图标一起消失，只剩壁纸透出来
+ * 的假圆（用户截图：深浅两档都看不见发送键）。这里给图标一个**不透明**的
+ * 反色令牌，底色给 --tc-solid 下限：空框时仍看得见一颗带箭头的按钮。 */
+html[data-opc-glass='1'] t-chat-sender {
+  --td-brand-color: var(--tc-solid);
+  --td-brand-color-hover: var(--tc-solid-hover);
+  --td-brand-color-active: var(--tc-solid-active);
+  /* default 态（空输入框）：底色下限 + 不透明反色图标。
+     --tc-on-brand 是浅深两档各自的反色（#fff / #171717），不跟透明度降档。 */
+  --td-chat-input-button-default-bg: var(--tc-solid);
+  --td-chat-input-button-default-color: var(--tc-on-brand);
+}
+
+/* =====================================================================
+   ChatMarkdown 样式
+
+   ⚠️ 必须走 `::part()`，普通后代选择器一律无效。
+
+   @tdesign-react/chat 的 ChatMarkdown 把内容渲染进 **Shadow DOM**：
+       <t-chat-md-content exportparts="md_p,md_pre,md_code,md_table,...">
+         #shadow-root
+           <div class="t-chat__text"><div class="t-chat__text__markdown">…</div></div>
+       </t-chat-md-content>
+
+   外部 CSS 无法穿透 shadow 边界，因此原先写在这里的
+   `.chat-markdown pre` / `code` / `table` / `blockquote` / `a` / `ul` / `li`
+   全是**死代码** —— 实测 `document.querySelectorAll('pre')` 返回 0，
+   一个都没匹配上。后果是深色模式下代码块仍然是白底（TDesign 自带的
+   #fafafa），在暗色界面里像一块补丁。
+
+   组件已通过 exportparts 暴露可定制部件，用 ::part(name) 即可命中：
+     md_p / md_div / md_span  —— 段落、块、行内文本
+     md_pre                   —— 代码块容器
+     md_code                  —— 行内与块内 code（共用同一个 part）
+     md_blockquote            —— 引用块
+     md_table / md_thead / md_tbody / md_tr / md_th / md_td —— 表格
+   注意：::part() 之后不能再接后代选择器，所以行内 code 与块内 code
+   无法分别选中；下面的取色策略因此保证两者共用同一底色时都成立。
+   ===================================================================== */
+.chat-markdown {
+  /* A116（用户反馈）：「暗色模式下，图标、文字使用亮白色，不要灰色，例如……
+     agent 回复的正文……亮色模式下同理，都要保证文字、图标清晰度」。
+     这里从 secondary 改回 primary —— 撤销 A113 的第 2 项决定（见下面 md_p 段）。
+     两个主题同时生效：深色 #fafafa / 浅色 #171717。 */
+  color: var(--td-text-color-primary);
+  /* 长回答优先阅读：略宽于 A4 正文但限制行长，降低横向扫读成本。
+     A113：跟随正文降到 1.75（见下面 md_p 段的说明）。 */
+  line-height: 1.75;
+  /* A34：shadow 宿主也不能成为「撑宽整列」的源头 */
+  min-width: 0;
+  max-width: 100%;
+  /* 代码底色：浅色下比气泡略深，深色下比气泡略更深，两个方向都拉开层次 */
+  --md-code-bg: #f7f7f8;
+  --md-code-border: rgba(0, 0, 0, 0.07);
+}
+
+:root.dark .chat-markdown {
+  --md-code-bg: #1b1b1b;
+  --md-code-border: rgba(255, 255, 255, 0.1);
+}
+
+/* 正文段落：统一正文字阶，避免段落与列表在 TDesign 默认样式下跳号。
+ *
+ * A113：用户反馈「正文太大、颜色太深，跟整个页面不协调」。改三处：
+ *   1. **字号 15px → 14px**。15px 是「文档正文」的量级，而这里是 IM 消息流，
+ *      周围（会话列表、时间戳、操作行）都是 12–13px，15px 显得独占一层。
+ *      14px 与输入框的 15px 也拉开了「我打的」和「它回的」的层级差。
+ *   2. ~~**颜色 primary → secondary**~~ —— **A116 已撤销，见下**。
+ *   3. **行高 1.72 → 1.75**。字号降了，行高要略补，否则 14px 密成一团。
+ *
+ * ## A116：颜色改回 primary（用户明确要求）
+ *
+ * A113 把正文从 #171717 降到 #737373，理由是「整篇重色压抑」。
+ * A116 用户看的是**深色**界面：「agent 回复的正文」在 #1b1b1b 上压 #a3a3a3，
+ * 一屏长回答整块发灰，读起来像半透明的次要信息。用户原话是
+ * 「图标、文字使用亮白色，不要灰色……亮色模式下同理，都要保证清晰度」。
+ *
+ * 所以两个主题都回到 primary（深色 #fafafa / 浅色 #171717）。
+ * ⚠️ 别再按「长文用灰降低压迫感」的思路调回去 —— 那是排版上的常见做法，
+ *    但在这个界面里，正文和「已思考」「工具摘要」这类**真正的次要信息**
+ *    会变成同一个灰度，用户分不清哪句是答案。层级交给字号和留白去做。 */
+.chat-markdown t-chat-md-content::part(md_p),
+.chat-markdown t-chat-md-content::part(md_span),
+.chat-markdown t-chat-md-content::part(md_li),
+.chat-markdown t-chat-md-content::part(md_ul),
+.chat-markdown t-chat-md-content::part(md_ol) {
+  font-size: 14px;
+  /* A136：改走令牌（值与原来相同），长文行高只有这一处定义 */
+  line-height: var(--leading-loose);
+  color: var(--td-text-color-primary);
+}
+
+/* 正文标题层次：信息结构靠字号与留白建立，避免整篇回答变成同一灰度的长段落。
+ *
+ * A113：标题阶梯整体下调一档。原来是 22/19/17/15，配 15px 正文时间距还说得过去，
+ * 但正文降到 14px 之后 h1 的 22px 就成了一整篇里唯一的巨物，用户原话「排版很乱」。
+ * 现在是 18/16/15/14 —— 与正文的比值从 1.47 降到 1.29，层级还在但不抢戏。
+ * 留白也收紧：标题前的空隙比标题本身还大时，视觉上就是「散」。注意标题现在
+ * 只留底边距（0.45em），顶距由上一个块的底边距提供 —— 见下面 md_p 段的说明。 */
+.chat-markdown t-chat-md-content::part(md_h1),
+.chat-markdown t-chat-md-content::part(md_h2),
+.chat-markdown t-chat-md-content::part(md_h3),
+.chat-markdown t-chat-md-content::part(md_h4) {
+  color: var(--td-text-color-primary);
+  font-weight: 650;
+  line-height: 1.4;
+  /* 只留下边距：见下面 md_p 段的说明（::part() 后面不能接 :first-child） */
+  margin: 0 0 0.45em;
+}
+
+.chat-markdown t-chat-md-content::part(md_h1) { font-size: 18px; }
+.chat-markdown t-chat-md-content::part(md_h2) { font-size: 16px; }
+.chat-markdown t-chat-md-content::part(md_h3) { font-size: 15px; }
+.chat-markdown t-chat-md-content::part(md_h4) { font-size: 14px; }
+
+/* A113：间距改成**只留下外边距**（margin: 0 0 X），不再给任何块加 margin-top。
+ *
+ * 这里踩过一个静默失效的坑，值得写清楚：原本写的是
+ *   `.chat-markdown t-chat-md-content::part(md_p):first-child { margin-top: 0 }`
+ * 想把「消息里第一个块」的顶部外边距消掉（否则正文第一行与头部行之间凭空多出
+ * 0.6em，长会话里就是用户说的「没有视觉对齐」）。**这条规则从未生效过** ——
+ * 浏览器把整条规则当非法选择器丢掉了，cssRules 里根本找不到它，控制台也不报错。
+ *
+ * 根因：CSS Scoping 规范只允许「非树结构」伪类跟在 ::part() 后面。
+ * 实测（Chrome 144，最小复现）：
+ *   ::part(p):hover / :focus-within            → 保留并生效
+ *   ::part(p):first-child / :last-child /
+ *   :only-child / :nth-child() / :first-of-type /
+ *   :not()                                      → **整条规则被丢弃**
+ * 原因大概是这些伪类的语义依赖「元素在树里的位置」，而 shadow 内部结构对
+ * 外部文档是不可见的，选了也没法保证。结论：**::part() 后面只能接 UI 状态伪类**。
+ *
+ * 所以换个不需要选中「第一个块」的办法：把所有块的 margin-top 都置 0，
+ * 块间距一律由**前一个块的 margin-bottom** 提供。副作用只有两个，都可接受：
+ *   · 标题前的空隙从 1.1em 收到 0.6em（取上一个块的底边距）；
+ *   · 最后一个块尾部多 0.6em —— 改之前也是这样，不是新增的。
+ * 兄弟边距在常规流里会折叠（取较大者），即使容器是 flex 不折叠，
+ * 结果也同样是 0.6em，所以这个写法对两种布局都成立。 */
+.chat-markdown t-chat-md-content::part(md_p) {
+  margin: 0 0 0.6em;
+  /* A149：段落两端对齐（末行左对齐）。
+   *
+   * 用户口径是「两端对齐、左对齐」—— 这两句不矛盾，说的是同一件事：
+   * 正文行铺满左右两边，**最后一行**按左对齐收（`text-align-last: left`
+   * 就是 `justify` 的默认末行行为，显式写出来是为了不被别处的
+   * `text-align-last: justify` 继承走）。
+   *
+   * 中文为主的正文里 `justify` 几乎没有副作用（汉字等宽，拉开的量落在
+   * 字间），但英文单词之间会被拉开 —— 所以同时给 `hyphens: auto` 让
+   * 长单词有地方断。中文没有连字符，这条对它无效，不影响。
+   *
+   * 为什么只给 `md_p` 不给 `md_li`：列表项本身带悬挂缩进，`justify`
+   * 会把「•」和正文之间的距离也拉宽，看起来像缩进乱了。列表保持左对齐。 */
+  text-align: justify;
+  text-align-last: left;
+  hyphens: auto;
+}
+
+/* 列表：默认的 ul/ol 上下 margin 与段落叠加会忽大忽小，这里统一收到一档 */
+.chat-markdown t-chat-md-content::part(md_ul),
+.chat-markdown t-chat-md-content::part(md_ol) {
+  margin: 0 0 0.5em;
+  padding-left: 1.35em;
+}
+
+.chat-markdown t-chat-md-content::part(md_li) {
+  margin: 0 0 0.2em;
+}
+
+/* 代码块容器 */
+.chat-markdown t-chat-md-content::part(md_pre) {
+  background-color: var(--md-code-bg);
+  border: 1px solid var(--md-code-border);
+  border-radius: var(--td-radius-medium);
+  padding: 12px 14px;
+  margin: 0 0 12px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* A55：「代码自动换行」按钮已删，消息级 data-wrap 状态机一并移除。
+   这里不再保留 [data-wrap] 规则 —— 默认（块内横向滚动）即唯一行为。 */
+
+/* code：行内与块内共用。底色与代码块容器取同一值，
+   于是「行内是浅色小片、块内填满容器」两种情况都成立且无接缝。
+   A113：字号从 --text-body(16px) 降到 13px —— 原来比正文还大半号，
+   行内 code 在句子里格外跳。 */
+.chat-markdown t-chat-md-content::part(md_code) {
+  font-family: 'SF Mono', Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--td-text-color-primary);
+  background-color: var(--md-code-bg);
+  border-radius: var(--td-radius-small);
+  padding: 1px 5px;
+}
+
+/* 说明：无法写 `::part(md_pre)::part(md_code)` —— 规范不允许 ::part() 串联，
+   该选择器会被整条丢弃。这里靠「让 md_code 与 md_pre 使用同一底色」来保证
+   块内 code 与容器无接缝，行内 code 也自然得到一致的小片底色。 */
+
+/* 引用块 */
+.chat-markdown t-chat-md-content::part(md_blockquote) {
+  border-left: 3px solid var(--td-brand-color);
+  padding-left: 12px;
+  margin: 0 0 12px;
+  color: var(--td-text-color-secondary);
+  line-height: 1.68;
+}
+
+.chat-markdown t-chat-md-content::part(md_a) {
+  color: var(--td-brand-color);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+/* 表格 */
+.chat-markdown t-chat-md-content::part(md_table) {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0 0 12px;
+}
+
+.chat-markdown t-chat-md-content::part(md_th),
+.chat-markdown t-chat-md-content::part(md_td) {
+  border: 1px solid var(--td-component-stroke);
+  padding: 7px 11px;
+  text-align: left;
+  /* A113：跟随正文降到 14px（原 --text-body-lg 16px）*/
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.chat-markdown t-chat-md-content::part(md_th) {
+  background-color: var(--td-bg-color-component);
+  font-weight: 600;
+}
+
+/* ===== 工具类 ===== */
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+  }
+  
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ===== 内联权限确认卡片动画 ===== */
+@keyframes fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in-up var(--duration-slow) var(--ease-tencent) forwards;
+}
+
+/* ==========================================================================
+   A35-4：AI 执行过程 —— 去卡片化，改成一条步骤时间线
+   ==========================================================================
+
+   用户原话：「AI 的执行过程不要用这种框」。
+
+   改前的每一调用都是一个 `.tc-card`（浅底 + 圆角 + 边框），三次工具调用
+   就是三块并排的方块，视觉重量和「助手回答」一样重 —— 而它其实是**过程**，
+   回答才是结果。这类界面通行的一种形态是：
+   一条竖线串起若干行，每行「圆点 + 图标 + 一句话 + 耗时」，
+   没有底色也没有边框，展开才看到等宽的明细块。
+
+   这里沿用那个形态，只用两种颜色表达状态（成功点绿、失败点红、运行中点
+   品牌色并呼吸）。竖线的两端各收一格（`:first-child` 从圆点下方开始，
+   `:last-child` 到圆点为止），避免线头从第一行上面冒出来、又在最后一行
+   下面拖一截。 */
+.tc-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.tc-step {
+  position: relative;
+  padding-left: 20px;
+  min-width: 0;
+}
+
+.tc-step::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background-color: var(--td-component-stroke);
+}
+
+/* 首行从圆点下沿起、末行到圆点上沿止；只有一个步骤时整条线不画。
+   2026-10-30：行高统一到 14px/1.7（行盒 23.8px、行头高 27.8px），
+   圆心从 10.5px 下移到 13.9px —— 连接线的起止点必须跟着走，
+   否则线会从圆点上方冒出来、在最后一行下方拖一截。 */
+.tc-step:first-child::before {
+  top: 14px;
+}
+.tc-step:last-child::before {
+  bottom: calc(100% - 14px);
+}
+.tc-step:only-child::before {
+  display: none;
+}
+
+.tc-step-dot {
+  position: absolute;
+  left: 1px;
+  /* 圆心落在行头正中：2px 内边距 + 23.8px 行盒的一半 = 13.9px，
+     减去 7px 直径的一半 → 10.4px。 */
+  top: 10px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background-color: var(--td-text-color-placeholder);
+  transition: background-color var(--duration-base) var(--ease-tencent);
+}
+
+.tc-step.is-running .tc-step-dot {
+  background-color: var(--td-brand-color);
+  animation: tc-step-pulse 1.4s ease-in-out infinite;
+}
+.tc-step.is-done .tc-step-dot {
+  background-color: var(--td-success-color);
+}
+.tc-step.is-error .tc-step-dot {
+  background-color: var(--td-error-color);
+}
+/* 结果未回传：空心圈，不填任何状态色。
+   这一轮正常结束了，但这一步的工具从未报回结果 —— 画绿勾是撒谎，
+   画红叉是冤枉，留个空心圈最接近事实。 */
+.tc-step.is-interrupted .tc-step-dot {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--td-text-color-placeholder);
+}
+
+@keyframes tc-step-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.72);
+  }
+}
+
+/* 单步的行头：透明底，悬停才浮现一层极淡的底 —— 它可点（展开明细），
+   但不需要常驻一个按钮的外形。 */
+.tc-step-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 6px 2px 4px;
+  margin-left: -4px;
+  border-radius: 6px;
+  transition: background-color var(--duration-fast) var(--ease-tencent);
+}
+.tc-step-head[data-clickable='1'] {
+  cursor: pointer;
+}
+.tc-step-head:hover {
+  background-color: var(--tc-hover-chrome);
+}
+
+/* A85：工具图标常态淡化，hover 恢复 —— 彩色语义保留，只是不抢眼 */
+.tc-step-head svg {
+  opacity: 0.55;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.tc-step-head:hover svg {
+  opacity: 1;
+}
+
+/* 展开的明细：等宽、浅底、无边框。与上面那层「透明行头」形成两级，
+   而不是两块同等重量的卡片。
+   A85：颜色退到 placeholder，背景从 5% 降到 3%，避免长明细展开后
+   形成一块灰斑。 */
+.tc-step-detail {
+  margin: 3px 0 5px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--td-text-color-primary) 3%, transparent);
+  font-family: 'SF Mono', Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  /* 2026-10-30：12px/1.55 → 跟随全局 14px/1.7（行间距统一） */
+  font-size: inherit;
+  line-height: inherit;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 8rem;
+  overflow-y: auto;
+  color: var(--td-text-color-placeholder);
+}
+
+/* 整组步骤的汇总行（「N 个步骤 · 2.4s」）——同样不加底，只做一行小字 */
+.tc-steps-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  /* A36：`align-self` 不能少。父级 `.tc-trace` 是纵向 flex，子项默认 stretch，
+     于是这行会**撑满整宽** —— 悬停时那层 --tc-hover-chrome 就变成一条横贯
+     消息列的灰带，像一条分割线而不是「这一行可以点」。
+     A35 时它的父级是普通块级容器，inline-flex 会自己收缩，所以没暴露。 */
+  align-self: flex-start;
+  /* 2026-11-15 排版收敛：上下 4px。这条摘要同时是「可点区域」和「过程流的
+     第一屏」，2px 时点击热区贴着文字、下方步骤又紧贴一条线；4px 把这一行
+     从两端各松开一点，外层间距反而能收得更紧（见 .tc-trace 的 8px 外边距）。 */
+  padding: 4px 6px 4px 2px;
+  border-radius: 6px;
+  color: var(--td-text-color-secondary);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-tencent);
+}
+.tc-steps-bar:hover {
+  background-color: var(--tc-hover-chrome);
+}
+
+/* ==========================================================================
+   A35-6：滑动条的默认刻度 + 拖动时的实时数值气泡
+   ==========================================================================
+
+   刻度沿用透明度滑杆那套几何（滑块 14px、两端各留 7px），所以刻度容器
+   也是 `inset-inline: 7px`，刻度的 `left` 用百分比即可与滑块中心对齐。
+   气泡钉在滑块正上方，拖动时才出现（见 SettingsPage 的 RangeSlider）。 */
+.tc-range-ticks {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: 0;
+  height: 4px;
+  pointer-events: none;
+}
+
+.tc-range-tick {
+  position: absolute;
+  bottom: 0;
+  width: 2px;
+  height: 4px;
+  border-radius: 999px;
+  background-color: var(--td-text-color-placeholder);
+  transform: translateX(-50%);
+}
+
+.tc-range-bubble {
+  position: absolute;
+  bottom: 20px;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 7px;
+  background-color: var(--td-brand-color);
+  color: var(--tc-on-brand);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 3;
+  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.28);
+}
+
+/* 气泡下方的小三角，指向滑块 */
+.tc-range-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%);
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 4px solid var(--td-brand-color);
+}
+
+/* ==========================================================================
+   A36：执行轨迹（Trace）—— 活动摘要 / diff 统计 / 嵌套思考 / 底部渐隐
+   ==========================================================================
+
+   参考形态（用户给的截图）：一行摘要说明「动了什么」，下面一条竖线串起
+   步骤，文件类步骤后面跟 `+109 -16`，思考节点缩进挂在对应步骤下面，
+   轨迹超出高度时底部淡出。
+
+   与 A35 的关系是**替换**而不是叠加：A35 已经把「卡片」改成「一行一步」，
+   这里补的是「一行读完就知道干了什么」—— 摘要、diff、嵌套。
+   A35 的 `.tc-step` / `.tc-step-dot` / `.tc-step-head` 全部复用，不另起一套。 */
+
+.tc-trace {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 8px 0;
+  /* 2026-10-30（用户口径：「全局使用相同字号大小，行间距统一」）：
+     整条过程执行流统一 14px / 行高 1.7 —— 与答案正文同档（--text-body-lg）。
+
+     以前这里钉的是 11px 角标档，然后摘要 12px、动词 12px、目标 12px、
+     diff 11px、耗时 11px、思考头部 12px、思考正文 14px —— 一片区域里
+     六种字号四种行高，视觉上是「拼」出来的。现在只保留一种：所有过程文字
+     都是 14px，行高一律 1.7；层级改由颜色（primary / secondary /
+     placeholder）和缩进表达。
+
+     行高必须钉在这里：`.tc-diff` 之类的子项若各写各的 line-height，
+     同一行内盒子高度不同，`align-items:center` 会把它们排成错位的基线。 */
+  font-size: var(--text-body-lg);
+  line-height: 1.7;
+}
+
+/* 摘要文字：一行放不下就省略，绝不让它把行高撑成两行 ——
+   收起状态下它就是整条轨迹的唯一出口，撑成两行会显得比正文还重。
+   字号/行高继承 `.tc-trace`（14px / 1.7），不要再单独钉。 */
+.tc-trace-summary {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--td-text-color-placeholder);
+}
+
+.tc-trace-count,
+.tc-trace-meta {
+  flex-shrink: 0;
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--td-text-color-placeholder);
+}
+
+/* 行头里的「动作词 + 目标」：动词固定，目标可截断。
+   目标用等宽字体 —— 文件名/路径里的 l/1/I、0/O 在比例字体下分不清。
+   A85：动词和图标退到 placeholder，目标退到 secondary，
+   都不跟正文 primary 抢视线。字号统一 14px，主次只靠颜色。 */
+.tc-trace-verb {
+  flex-shrink: 0;
+  color: var(--td-text-color-placeholder);
+}
+
+.tc-trace-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'SF Mono', Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  font-size: inherit;
+  color: var(--td-text-color-secondary);
+}
+
+/* 状态/耗时靠右：中间的 diff 长度不定，用 margin-left:auto 比给目标加
+   flex-1 更稳 —— 后者会让「编辑 a.ts +109 -16」和「编辑 a.ts」两种行
+   的耗时列不对齐。
+   A102：**只有耗时能带这个 auto**。来源标签以前也挂在 `.tc-trace-meta`
+   上，于是一行里出现两个自动边距，剩余空间被对半分：实测同一轮里
+   `600ms` 停在 x=915，而别行的 `200ms` 贴在 x=1284 —— 耗时列整列错乱。
+   现在来源标签走 `.tc-trace-src`（无 auto），右缘每行一致。 */
+.tc-trace-meta {
+  margin-left: auto;
+}
+
+/* 「结果未回传」胶囊（A125）。
+   2026-10-30：字号跟随全局 14px（不再单独小一档）—— 「行内还能再塞一个小字」
+   正是上一版字号混乱的来源；要区分它是状态标记，靠胶囊底 + 灰字就够了。
+   高度随之改为自适应，固定 18px 会切掉 14px 字的行盒。 */
+.tc-trace-meta[data-trace-status='interrupted'] {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 4px;
+  background-color: var(--tc-hover-chrome);
+  color: var(--td-text-color-placeholder);
+  font-size: inherit;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+/* A102：事件来源标签（A100）。字号跟随 `.tc-trace` 的 11px 基准，
+   不再单独指定；颜色保留警告色 —— 它是整条轨迹里唯一「可信度低一档」
+   的提示，值得被看见，但不该靠字号抢注意力。 */
+.tc-trace-src {
+  flex-shrink: 0;
+  color: var(--td-warning-color);
+}
+
+/* diff 统计。增绿删红是代码 diff 的通用约定（与股票涨跌的红绿相反，
+   这里是代码不是行情，按代码来）。
+   A85：常态降不透明度到 0.65，hover 恢复 —— 避免每一步都跳饱和色
+   打断阅读流。 */
+.tc-diff {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'SF Mono', Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  /* 2026-10-30：11px → 继承（14px），与整条轨迹同档 */
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+  /* A102：原来是 line-height:1。它让 diff 的盒子只有 11px 高，而同一行的
+     动词/目标是 18px —— `align-items:center` 之下这点高度差就变成了
+     基线错位，`+109 -16` 看上去比旁边的字飘高一点。改成继承，
+     一行之内所有盒子同高，基线自然对齐。 */
+  line-height: inherit;
+  opacity: 0.65;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.tc-step-head:hover .tc-diff,
+.tc-steps-bar:hover .tc-diff {
+  opacity: 1;
+}
+.tc-diff-add {
+  color: var(--td-success-color);
+}
+.tc-diff-del {
+  color: var(--td-error-color);
+}
+/* 没有 diff 数据时的 ±0：比增删更淡一档，表示「这里没有变化信息」，
+   而不是「确实改了 0 行」。 */
+.tc-diff-none {
+  color: var(--td-text-color-placeholder);
+  opacity: 0.75;
+}
+
+/* ── 行级 diff 视图（A96）─────────────────────────────────────────
+   点开轨迹里的 +109 -16，看具体改了哪几行。数据来自 ToolBlock.input
+   （edit 的 old_string / new_string），裁剪算法见 shared/trace.ts。
+
+   为什么底色用 color-mix 而不是写死 rgba：增删色必须跟随主题 —— 深色下
+   写死的 10% 绿色会脏成一片灰绿，而 color-mix 直接对 --td-success-color
+   取 alpha，明暗自动同步（本文件已有 12 处同样用法）。
+
+   为什么折行而不是横向滚动：这里要回答「改了什么」，不是「精确对齐同一行」。
+   折行省掉了两列行号的 sticky 定位（暗色下还得各自补背景），出错面更小。 */
+.tc-diffview {
+  margin-top: 6px;
+  border: 1px solid var(--tc-hairline);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--tc-surface-content);
+  font-family: 'SF Mono', Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  /* 2026-10-30：12px/1.65 → 跟随过程流全局 14px/1.7。
+     diff 是「展开某一步」看到的东西，和明细同处一块区域，字号不能两套。 */
+  font-size: var(--text-body-lg);
+  line-height: 1.7;
+}
+.tc-diffview-note {
+  padding: 6px 10px;
+  font-family: inherit;
+  font-size: inherit;
+  color: var(--td-text-color-placeholder);
+  background: var(--tc-surface-rail, transparent);
+  border-bottom: 1px solid var(--tc-hairline);
+}
+.tc-diffhunk + .tc-diffhunk {
+  border-top: 1px solid var(--tc-hairline);
+}
+.tc-diffhunk-head {
+  padding: 3px 10px;
+  font-size: inherit;
+  color: var(--td-text-color-placeholder);
+  background: var(--tc-surface-rail, transparent);
+}
+.tc-diffline {
+  display: flex;
+  align-items: flex-start;
+  padding-right: 8px;
+}
+.tc-diffline-no {
+  flex: 0 0 auto;
+  width: 34px;
+  padding-right: 6px;
+  text-align: right;
+  color: var(--td-text-color-placeholder);
+  opacity: 0.7;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.tc-diffline-sign {
+  flex: 0 0 auto;
+  width: 14px;
+  text-align: center;
+  user-select: none;
+  opacity: 0.85;
+}
+.tc-diffline-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--td-text-color-primary);
+}
+.tc-diffline.is-add {
+  background: color-mix(in srgb, var(--td-success-color) 10%, transparent);
+}
+.tc-diffline.is-add .tc-diffline-sign {
+  color: var(--td-success-color);
+}
+.tc-diffline.is-del {
+  background: color-mix(in srgb, var(--td-error-color) 10%, transparent);
+}
+.tc-diffline.is-del .tc-diffline-sign {
+  color: var(--td-error-color);
+}
+.tc-diffhunk-more {
+  padding: 4px 10px;
+  font-size: inherit;
+  color: var(--td-text-color-placeholder);
+  background: var(--tc-surface-rail, transparent);
+}
+
+/* ── 导航栏图标的描边锁定（A-cleanup）────────────────────────────
+ *
+ * 图标盒从 24 收到 20，viewBox 仍是 24 —— 缩放系数变成 0.8333（非整数）。
+ * 若描边跟着缩放，2 会变成 1.67 CSS px，并且整条路径落在 0.xx 设备像素上，
+ * 正是最初那轮「边缘发虚」的根因。
+ *
+ * `non-scaling-stroke` 让 stroke-width 直接按 CSS px 落屏，不参与 viewBox
+ * 缩放。实测（canvas 按设备像素光栅化真实路径）：
+ *   1×   描边 2.0 设备 px，三条横线边缘过渡 1 / 0 / 1 px
+ *   1.25× 2.5 设备 px，过渡 1 px
+ *   1.5×  3.0 设备 px，过渡 0 px（3 是奇数、中心在 7.5 → 边界回到整数）
+ *   2×    4.0 设备 px，过渡 0 px
+ * 对照现状（24 盒 / 1.75 描边）为 2 / 1 / 1 / 1 px —— 更小反而更锐。
+ *
+ * ⚠️ 只作用于导航栏，不要复制到全局：其它图标仍在整数缩放（24 盒），
+ *    加这条会让它们的描边整体变粗。
+ */
+[data-nav-rail] svg > * {
+  vector-effect: non-scaling-stroke;
+}
+
+/* ── 验证状态条（A97）────────────────────────────────────────────
+   挂在每条改过文件的消息底部。四种状态各一个颜色，且**未验证也要显示** ——
+   整块消失会让用户默认「应该没问题」，而那正是这个功能要防的误判。 */
+.tc-verify {
+  margin-top: 2px;
+}
+.tc-verify-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  /* 2026-11-15 排版收敛把孪生的 .tc-steps-bar 改成上下 4px 时漏了这一条
+     （verify:a102 [6] 实测 32/28 判红才暴露）。两条「消息底部状态行」
+     必须同高 —— 改 padding 只能成对改。 */
+  padding: 4px 0;
+  /* 2026-10-30：与过程执行流统一（14px / 行高 1.7）。
+     它紧贴在轨迹汇总行下面，两条「消息底部状态行」高度必须一样，
+     否则一高一矮像两个系统的东西。 */
+  font-size: var(--text-body-lg);
+  line-height: 1.7;
+  color: var(--td-text-color-placeholder);
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+.tc-verify-bar:hover .tc-verify-title {
+  text-decoration: underline;
+}
+.tc-verify-title {
+  flex-shrink: 0;
+  font-size: inherit;
+  font-weight: 500;
+}
+.tc-verify-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--td-text-color-placeholder);
+}
+.tc-verify-chev {
+  flex-shrink: 0;
+  color: var(--td-text-color-placeholder);
+}
+/* D1：合并行（本轮核对）展开后的详情容器。
+   两个子面板各自带自己的 bar（与合并行同一套 .tc-verify-bar 样式），
+   这里只负责纵向间距，让它们读起来是「同一块里的两条」。 */
+.tc-round-audit-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 2px;
+}
+.tc-verify-body {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--tc-hairline);
+  border-radius: 8px;
+  background: var(--tc-surface-rail, transparent);
+  font-size: 12px;
+}
+.tc-verify-note {
+  color: var(--td-text-color-secondary);
+  line-height: 1.65;
+}
+.tc-verify-note.is-error {
+  color: var(--td-error-color);
+}
+.tc-verify-notes {
+  color: var(--td-text-color-placeholder);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.tc-verify-cmds {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tc-verify-cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.tc-verify-cmd-label {
+  color: var(--td-text-color-primary);
+}
+.tc-verify-cmd-code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'SF Mono', Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  font-size: 11px;
+  color: var(--td-text-color-placeholder);
+}
+.tc-verify-cmd-tag {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  /* A102：10px → 11px。项目的字号档位是 11/12/13/14/15/16/17，
+     10px 是唯一一个档外值，和旁边的 11px 命令代码挤在一起时明显小一截。 */
+  font-size: var(--text-caption);
+  color: var(--td-text-color-placeholder);
+  background: color-mix(in srgb, var(--td-text-color-primary) 6%, transparent);
+}
+.tc-verify-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 9px;
+}
+.tc-verify-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  font-size: 12px;
+  border: 1px solid var(--tc-hairline);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--td-text-color-primary);
+  cursor: pointer;
+}
+.tc-verify-btn.is-primary {
+  border-color: var(--td-brand-color);
+  color: var(--td-brand-color);
+}
+.tc-verify-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.tc-verify-running {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  color: var(--td-text-color-secondary);
+}
+.tc-verify-tail,
+.tc-verify-output {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--tc-hairline);
+  border-radius: 6px;
+  background: var(--tc-surface-content);
+  font-family: 'SF Mono', Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--td-text-color-secondary);
+}
+.tc-verify-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.tc-verify-result-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tc-verify-result-label {
+  color: var(--td-text-color-primary);
+}
+.tc-verify-result-status {
+  font-weight: 500;
+}
+.tc-verify-result[data-verify-result='pass'] .tc-verify-result-status {
+  color: var(--td-success-color);
+}
+.tc-verify-result[data-verify-result='fail'] .tc-verify-result-status,
+.tc-verify-result[data-verify-result='timeout'] .tc-verify-result-status,
+.tc-verify-result[data-verify-result='error'] .tc-verify-result-status {
+  color: var(--td-error-color);
+}
+.tc-verify-result-code,
+.tc-verify-result-dur {
+  font-size: 11px;
+  color: var(--td-text-color-placeholder);
+}
+
+@keyframes tc-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 轨迹折叠过渡（方案 C 配套）。
+ *
+ * 为什么不用 `height: auto` 过渡：那不可插值。这里用 `grid-template-rows`
+ * 的 0fr ↔ 1fr —— 唯一能对「内容高度」做平滑过渡又不需要 JS 量高度的写法。
+ *
+ * 展开走 keyframes（元素是刚挂上的，没有「上一帧」可供 transition 插值），
+ * 收起走 transition（元素已经在 1fr 上）。两条路各自成立，不要合并成一条。
+ * 时长 200/220ms 与 AgentTrace.tsx 的 FOLD_MS 对齐 —— 那边负责「播完再卸载」。 */
+.tc-trace-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: tc-fold-in 200ms var(--ease-tencent) both;
+}
+
+.tc-trace-fold[data-fold='0'] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  animation: none;
+  transition:
+    grid-template-rows 200ms var(--ease-tencent),
+    opacity 140ms linear;
+}
+
+.tc-trace-fold-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@keyframes tc-fold-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-trace-fold,
+  .tc-trace-fold[data-fold='0'] {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* 轨迹滚动区。
+   为什么要限高：一条消息挂 30 个步骤时，不封顶就会把整个会话顶成
+   一屏全是过程、答案被挤到看不见。参考图也是同样处理。 */
+.tc-trace-scroll {
+  max-height: 320px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  margin-top: 2px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--td-component-stroke) transparent;
+}
+
+.tc-trace-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.tc-trace-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background-color: var(--td-component-stroke);
+}
+.tc-trace-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ===== 可滚动内容区的「还有更多」信号（A134）=====
+ *
+ * 为什么必须有：Windows 的 Chrome 用 overlay 滚动条，**静止时完全不画**。
+ * 一个装满内容、底部被容器硬切一半的滚动区，在用户眼里不是「可以往下滚」，
+ * 而是「渲染坏了」——A134 量到获取 Agent 弹窗第 4 组的标题只露出
+ * 16.73/34px，正好切在字中间。
+ *
+ * 为什么用 mask 而不是盖一层渐变 div：弹窗是半透明玻璃面（`--tc-glass-bg`
+ * + backdrop-filter），渐变层要跟它配平颜色，深色主题、玻璃态、不同表面
+ * 各是一套值，迟早对不上。mask 是把自己**淡成透明**，露出的是什么颜色它
+ * 根本不需要知道。
+ *
+ * 为什么溢出时才挂（`data-fade="1"`）：内容装得下时把最后一行淡掉，等于
+ * 在说「下面还有」而下面什么都没有 —— 那是另一种假话。判定见
+ * `useOverflowY`。
+ *
+ * `padding-bottom` 与渐隐同高：滚到底时被淡掉的是这段留白，不是最后一张
+ * 卡的内容。少了它，列表末尾会永远处于半虚状态，看着像没画完。
+ */
+.tc-scroll-fade[data-fade='1'] {
+  --tc-fade-h: 26px;
+  padding-bottom: var(--tc-fade-h);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--tc-fade-h)), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--tc-fade-h)), transparent);
+}
+.tc-chat-column {
+  width: min(var(--tc-chat-column-max), 100%);
+  margin-inline: auto;
+}
+
+/* 嵌套思考节点的连接线。
+   不沿用 `.tc-step::before` 那条竖线：父步骤已经有自己的线和圆点，
+   再来一条同位置的线会重叠成一根更粗的线。这里用容器左边框，
+   天然从父级圆点下方起、到最后一个子节点止。 */
+.tc-trace-nest {
+  margin: 1px 0 4px;
+}
+
+.tc-trace-nested {
+  margin-left: 7px;
+  padding-left: 11px;
+  border-left: 1px solid var(--td-component-stroke);
+}
+
+/* 轨迹开头没有父级的思考节点：不画线（它不属于任何步骤） */
+.tc-trace-solo {
+  padding-left: 2px;
+}
+
+/* A102：原来这里还有一条 `.tc-trace-nested .tc-thinking > summary { font-size: 11px }`，
+   本意是让嵌套的「深度思考」比步骤再小一档。但基础规则已经是
+   `--text-caption`（11px），再写一遍是条死规则 —— 嵌套层级的区分靠
+   缩进和连接线就够了，字号已经在整条轨迹的地板上，没有更小一档可退。 */
+
+.tc-trace-faint {
+  color: var(--td-text-color-placeholder);
+}
+
+/* ── 轨迹内思考（方案 C）──────────────────────────────────────────────
+ *
+ * 位置：缩进挂在某个工具步骤下面，回答的是「为什么这么调」。
+ * 语言与方案 A（消息级思考）一致：头部 12px secondary + 正文正体沿 2px
+ * 左细线铺开。只降半档字号、缩进更浅 —— 它左边已经被轨迹缩进吃掉 18px。
+ *
+ * 为什么不再用 `.tc-step-detail`（等宽 12px + 3% 底 + 8rem 滚动）：
+ * 那是**工具输出**的语言，机器文本等宽才对；思考是自然语言，套等宽 +
+ * 最淡一档灰，长推理比工具输出还难读。方案 C 的稿子里它本该是正体 secondary。
+ *
+ * 这里不做 max-height：外层 `.tc-trace-scroll` 已经封了 320px 并自己滚动，
+ * 再套一层内部滚动条会出现「滚动区里套滚动区」的双滚动条。
+ */
+.tc-thinking.tc-think-note {
+  color: var(--td-text-color-secondary);
+}
+
+/* 被隐去的思考复用同一条排版规则：它没有正文可展开，所以是 div 而不是
+   <details>，但视觉上必须和普通思考行完全对齐（否则上下两行的图标会错位）。 */
+.tc-thinking.tc-think-note > summary,
+.tc-thinking.tc-think-note > .tc-think-note-redacted {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -4px;
+  padding: 2px 6px 2px 4px;
+  border-radius: 6px;
+  /* 2026-10-30：12px/1.5 → 14px/1.7（过程流全局同号、行高统一） */
+  font-size: var(--text-body-lg);
+  line-height: 1.7;
+  color: var(--td-text-color-secondary);
+  list-style: none;
+  transition: background-color var(--duration-fast) var(--ease-tencent);
+}
+
+/* 折叠时不留 6px 下边距：那 6px 是「头部 → 正文」的间距，只有展开才需要 */
+.tc-thinking.tc-think-note[open] > summary {
+  margin-bottom: 6px;
+}
+
+.tc-thinking.tc-think-note > summary:hover {
+  background-color: var(--tc-hover-chrome);
+}
+
+.tc-thinking.tc-think-note > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tc-thinking.tc-think-note > summary > svg {
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.tc-think-note-title {
+  font-weight: 500;
+}
+
+.tc-think-note-meta {
+  /* 2026-10-30：11px → 继承（14px），与头部同号 */
+  font-size: inherit;
+  color: var(--td-text-color-placeholder);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 正文：浅灰圆角卡片 + 正体 secondary（2026-10-30 改版，与消息级
+   思考同一形态）。
+   选择器写成「两个类 + 一个类」，压过 `.tc-thinking > div`（单类 + 元素）
+   那套 12px 斜体 placeholder + 3% 底的老规格 —— 不靠 !important。
+   字号 `--text-body-lg`(14px)，与答案正文同档。 */
+.tc-thinking.tc-think-note > .tc-think-note-body {
+  margin: 0 0 2px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background-color: var(--td-bg-color-secondarycontainer);
+  font-family: inherit;
+  font-size: var(--text-body-lg);
+  font-style: normal;
+  line-height: 1.7;
+  color: var(--td-text-color-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ── 后台任务胶囊 ─────────────────────────────────────────────────────
+   一颗胶囊，不是一条横幅：它描述的是「别处还在跑」，与当前这屏无关，
+   不该占据和消息同级的视觉重量。 */
+.tc-bg-tasks-wrap {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 2px;
+}
+
+.tc-bg-tasks {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px 4px 8px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: 999px;
+  background-color: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-tencent),
+    color var(--duration-fast) var(--ease-tencent);
+}
+
+.tc-bg-tasks:hover:not(:disabled) {
+  background-color: var(--tc-hover-chrome);
+  color: var(--td-text-color-primary);
+}
+
+.tc-bg-tasks:disabled {
+  cursor: default;
+}
+
+.tc-bg-tasks:focus-visible {
+  outline: 2px solid var(--td-brand-color);
+  outline-offset: 1px;
+}
+
+.tc-bg-tasks-go {
+  color: var(--td-brand-color);
+}
+
+/* ── 应用 Logo（彩色徽章）在深色主题下的微调 ───────────────────────
+ *
+ * 2026-10-29：Logo 由「黑白同人卦」换成彩色徽章位图，`--tc-logo-tile` /
+ * `--tc-logo-mark` 那两个「随主题反转」的令牌就不再被 Logo 使用了
+ * （位图没有 currentColor，翻不过来）—— 定义保留，只作历史记录，别再加引用。
+ *
+ * 位图自带金属亮环与深色内衬，深色底上仍能读出轮廓（亮环 vs 深底对比强）。
+ * 这里只把整体亮度提一点点，免得银灰在 #1c1c1c 上显灰；**不加对比度**，
+ * 加了会让内衬的暗部压成死黑。
+ */
+:root.dark [data-app-logo] img {
+  filter: brightness(1.06);
+}
+
+/* =====================================================================
+   设置 · 关于与隐私（2026-10-30 重设计 · 单栏统一卡片）
+
+   用户反馈：居中的大身份牌位 + 下方左对齐的隐私/入口/许可三段放在同一页
+   节奏不一致，像六块同级面板。
+
+   新版换成「一页文档」的统一语法：
+     · 顶部退化成一条左对齐的细身份条（小 Logo + 名称 + 版本 + 定位句，
+       右侧构建信息），不再居中、不再有大留白；
+     · 下面四块左对齐的分区，用眉标（小字 + 字距）+ 发丝线分隔，
+       不再有卡片；
+     · 隐私改成「一句陈述 + 三段式块（小标题 + 内容）」，废掉 dt/dd 对账表；
+     · 点星引导从身份条中拆出，作为独立一区；
+     · 入口改成列表行（整行可点、hover 换底）；
+     · 许可改成两列清单。
+
+   ⚠️ 全部规则统一 tc-about-* 前缀：这套语法只服务 AboutPanel，
+   不往外扩散，也不会和设置页其余分区的 Tailwind 工具类打架。
+   ===================================================================== */
+
+/* ── ① 身份焦点（v3）：一屏只有一个主角 ────────────────────────────
+   居中 + 大留白把「这是什么、哪一版」顶成唯一焦点；构建参数收进 details，
+   不再与名称版本并排抢视线。字号全部走 8 档令牌。 */
+.tc-about-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 0 6px;
+  text-align: center;
+}
+
+.tc-about-tile {
+  width: 64px;
+  height: 64px;
+  border-radius: 15px;
+  overflow: hidden;
+  /* 位图自带白底，深色下不跟着反色 —— 与 rail 上的 Logo 同一处理 */
+  background-color: #ffffff;
+  box-shadow:
+    0 0 0 1px var(--tc-edge),
+    0 8px 22px -12px rgb(0 0 0 / 0.55);
+}
+
+.tc-about-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tc-about-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-page);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  color: var(--td-text-color-primary);
+}
+
+.tc-about-ver {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background-color: var(--td-bg-color-component);
+  color: var(--tc-text-caption);
+  font-size: var(--text-secondary);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.tc-about-tagline {
+  font-size: var(--text-body-lg);
+  line-height: var(--leading-loose, 1.75);
+  color: var(--td-text-color-secondary);
+}
+
+/* 构建信息：默认收起，展开才露出运行时行。summary 不用 TDesign 组件，
+   一个原生 details 就够，也不影响 UpdateCard 的状态机。 */
+.tc-about-build-details {
+  margin-top: 2px;
+}
+
+.tc-about-build-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  list-style: none;
+  cursor: pointer;
+  font-size: var(--text-secondary);
+  color: var(--tc-text-caption);
+}
+
+.tc-about-build-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tc-about-build-caret {
+  width: 13px;
+  height: 13px;
+  transition: transform var(--duration-fast) var(--ease-tencent);
+}
+
+.tc-about-build-details[open] .tc-about-build-caret {
+  transform: rotate(180deg);
+}
+
+.tc-about-build-grid {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--tc-edge);
+  border-radius: var(--td-radius-default);
+  background-color: var(--td-bg-color-component);
+  text-align: left;
+}
+
+/* 运行时信息：次级字色 + 次级字号，展开后才出现 */
+.tc-about-build {
+  min-width: 0;
+  font-size: var(--text-secondary);
+  letter-spacing: 0.01em;
+  color: var(--tc-text-caption);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── ② 状态卡：更新区收成一张浮起卡，成为唯一主操作 ─────────────── */
+.tc-about-status-wrap > .tc-about-zone {
+  margin-top: 22px;
+  padding: 14px 16px;
+  border: 1px solid var(--tc-edge);
+  border-top: 1px solid var(--tc-edge);
+  border-radius: var(--tc-radius-card);
+  background-color: var(--td-bg-color-component);
+}
+
+.tc-about-status-wrap .tc-about-eyebrow {
+  display: none;
+}
+
+.tc-about-status-wrap .tc-update-head {
+  align-items: center;
+}
+
+/* ── 分区：眉标 + 发丝线 ─────────────────────────────────────────── */
+.tc-about-zone {
+  margin-top: 26px;
+  padding-top: 22px;
+  border-top: 1px solid var(--tc-edge);
+}
+
+.tc-about-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* A2/E2：眉标原为 10.5px + placeholder 灰（2.52:1），是全页最读不清的一行。
+     字号抬到 12px、颜色换 caption 档（5.10:1），并收窄字距避免「虚」。
+     眉标是分区标签，不是正文，12px 已足够区分层级。 */
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  color: var(--tc-text-caption);
+}
+
+.tc-about-eyebrow svg {
+  /* B4：眉标图标与 12px 文字同高，单色继承文字色，不引入第二个色相。 */
+  width: 14px;
+  height: 14px;
+}
+
+/* ── ③ 信任层：一句主承诺 + 三条纵向要点（v3）────────────────────
+   用户确认（2026-11-04）：合规文案不做 ⓘ、不做折叠。v3 把三张并排小卡
+   改成纵向列表 —— 三列时每条只有 ~180px，标题被迫压到 12px 还是会折行；
+   纵向后标题回到 14px、正文 13px，层级靠字号 + 字重而不是靠挤。 */
+.tc-about-promise {
+  margin: 10px 0 0;
+  font-size: var(--text-title-lg);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--td-text-color-primary);
+}
+
+.tc-about-privacy-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+
+@media (max-width: 760px) {
+  .tc-about-privacy-cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}
+
+.tc-about-privacy-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 11px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--tc-radius-card);
+  background-color: var(--td-bg-color-component);
+}
+
+.tc-about-privacy-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  color: var(--td-text-color-secondary);
+}
+
+.tc-about-privacy-copy {
+  min-width: 0;
+}
+
+.tc-about-privacy-card-title {
+  margin: 0 0 3px;
+  font-size: var(--text-body-lg);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--td-text-color-primary);
+  overflow-wrap: anywhere;
+}
+
+.tc-about-privacy-card-body {
+  margin: 0;
+  /* 合规正文不能靠 placeholder 灰「弱化」到读不清：13px + caption，
+     比标题低一档，但仍满足 4.5:1。 */
+  font-size: var(--text-body);
+  line-height: 1.65;
+  color: var(--tc-text-caption);
+  overflow-wrap: anywhere;
+}
+
+/* ── 点星引导卡 ──────────────────────────────────────────────────── */
+/* 两行、无句末标点。它是按钮的注脚，不是另一块内容。 */
+.tc-about-quiet {
+  margin: 10px 0 12px;
+  /* 原来锁 430px：一句话被硬折成两行，后半句读起来像另一条声明。
+     注脚是**一句话**，宽度交给容器，放得下就一行、放不下自然折。 */
+  max-width: 100%;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--tc-text-caption);
+}
+
+.tc-about-quiet b {
+  font-weight: 500;
+  color: var(--td-text-color-secondary);
+}
+
+/* ── 入口列表行 ─────────────────────────────────────────────────── */
+.tc-about-rows {
+  margin-top: 8px;
+}
+
+.tc-about-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  margin: 0 -10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: inherit;
+  transition: background-color var(--duration-fast) var(--ease-tencent);
+}
+
+.tc-about-row + .tc-about-row {
+  box-shadow: inset 0 1px 0 var(--tc-edge);
+}
+
+.tc-about-row:hover {
+  background-color: var(--tc-fill-hover, var(--td-bg-color-container-hover));
+}
+
+.tc-about-row-lead {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--td-text-color-placeholder);
+}
+
+.tc-about-row-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+}
+
+.tc-about-row-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  color: var(--tc-text-caption);
+}
+
+.tc-about-row-go {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--td-text-color-placeholder);
+}
+
+/* ── ⑤ 附录层：法务小字 + 许可清单（默认折叠） ──────────────────
+   与信任层拉开一档间距，字号整体降到 12/11，不再和主承诺平级。 */
+.tc-about-zone--privacy {
+  margin-top: 34px;
+}
+
+.tc-about-zone--appendix {
+  margin-top: 26px;
+}
+
+.tc-about-legal {
+  font-size: var(--text-secondary);
+  line-height: 1.75;
+  color: var(--tc-text-caption);
+}
+
+.tc-about-foot {
+  margin-top: 14px;
+  font-size: var(--text-caption);
+  color: var(--td-text-color-placeholder);
+  text-align: center;
+}
+
+.tc-about-legal b {
+  font-weight: 500;
+  color: var(--td-text-color-secondary);
+}
+
+.tc-about-lic {
+  margin-top: 14px;
+}
+
+.tc-about-lic > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--tc-text-caption);
+}
+
+.tc-about-lic > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tc-about-lic > summary svg {
+  width: 12px;
+  height: 12px;
+}
+
+.tc-about-count {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background-color: var(--td-bg-color-component);
+  color: var(--td-text-color-placeholder);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.tc-about-caret {
+  display: flex;
+  margin-left: auto;
+  color: var(--td-text-color-placeholder);
+}
+
+.tc-about-caret svg {
+  transition: transform var(--duration-fast) var(--ease-tencent);
+}
+
+.tc-about-lic[open] .tc-about-caret svg {
+  transform: rotate(180deg);
+}
+
+/* 两列：名称在左、许可类型右对齐。12 个组件一列排会拖出半屏空白。 */
+.tc-about-lic-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 24px;
+  margin-top: 12px;
+}
+
+.tc-about-lic-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid var(--tc-edge);
+  font-size: 11px;
+}
+
+/* 每一列的前两行是表头行，不画线 */
+.tc-about-lic-item:nth-child(-n + 2) {
+  border-top: 0;
+}
+
+.tc-about-lic-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--td-text-color-secondary);
+}
+
+.tc-about-lic-tag {
+  flex: none;
+  margin-left: auto;
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+  color: var(--td-text-color-placeholder);
+}
+
+.tc-about-lic-note {
+  margin-top: 10px;
+  font-size: 10.5px;
+  line-height: 1.7;
+  color: var(--td-text-color-placeholder);
+}
+
+/* 完整许可清单：随安装包分发，点一下用系统程序打开。
+   按钮几何走 tc-btn-secondary 的令牌，这里只管与上方说明的间距。 */
+.tc-about-lic-open {
+  margin-top: 12px;
+}
+
+.tc-about-lic-hint {
+  margin-top: 6px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--td-text-color-placeholder);
+}
+
+.tc-about-lic-error {
+  margin-top: 6px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--td-error-color);
+}
+
+/* ===== 扩展开关 =====
+ *
+ * 全站唯一的一种「电源开关」：列表单条、分组头、以后详情页总开关都复用它。
+ * 颜色只走 --ext-on / --ext-warn，淡染底一律 color-mix（不写死 rgba/hex）。
+ *
+ * 状态：
+ *   aria-checked=false  描边电源图标 + 中性灰，无背景
+ *   aria-checked=true   实心图标 + 绿色，12% 绿淡染底（hover 18%）
+ *   aria-checked=mixed  绿色描边 + 图标半填充（分组头部分启用）
+ *   data-tone=warn      含敏感内容条目开启态 → 琥珀
+ *   aria-disabled=true  中性灰 + 40% 透明，明显不可点
+ *
+ * 过渡只做 color / background-color / box-shadow，120ms —— 不缩放、不弹跳。
+ */
+.ext-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--td-text-color-secondary);
+  transition: color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.ext-switch:hover {
+  background-color: var(--tc-hover-chrome);
+}
+
+.ext-switch[aria-checked='true'] {
+  color: var(--ext-on);
+  background-color: color-mix(in srgb, var(--ext-on) 12%, transparent);
+}
+
+.ext-switch[aria-checked='true']:hover {
+  background-color: color-mix(in srgb, var(--ext-on) 18%, transparent);
+}
+
+.ext-switch[aria-checked='mixed'] {
+  color: var(--ext-on);
+  border-color: color-mix(in srgb, var(--ext-on) 65%, transparent);
+  background-color: transparent;
+}
+
+.ext-switch[aria-checked='mixed']:hover {
+  background-color: color-mix(in srgb, var(--ext-on) 10%, transparent);
+}
+
+/* 内部半填充：图标 svg 的 fill 由这里给出，避免在组件里拼颜色字符串 */
+.ext-switch[aria-checked='mixed'] svg {
+  fill: color-mix(in srgb, var(--ext-on) 45%, transparent);
+}
+
+.ext-switch[data-tone='warn'][aria-checked='true'] {
+  color: var(--ext-warn);
+  background-color: color-mix(in srgb, var(--ext-warn) 12%, transparent);
+}
+
+.ext-switch[data-tone='warn'][aria-checked='true']:hover {
+  background-color: color-mix(in srgb, var(--ext-warn) 18%, transparent);
+}
+
+/* 不可分发 / 不可用：中性灰 + 40%，不保留任何绿色描边或半填充 ——
+   置灰代表「没有对象可切换」，不能看起来像 mixed（那会被读成部分启用）。 */
+.ext-switch[aria-disabled='true'] {
+  color: var(--td-text-color-placeholder);
+  background-color: transparent;
+  border-color: transparent;
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ext-switch[aria-disabled='true'] svg {
+  fill: none;
+}
+
+.ext-switch[aria-disabled='true']:hover {
+  background-color: transparent;
+}
+
+.ext-switch:focus-visible {
+  outline: 2px solid var(--ext-on);
+  outline-offset: 2px;
+}
+
+/* ── 挂载能力矩阵：三列模板只定义一次，所有 lane / 分组共用 ──────────
+ *
+ * 为什么必须是 grid 而不是 flex + space-between：
+ *   「通道」与「状态」原先各是一段内容宽度自适应的 flex 子项，状态列
+ *   还带一个可选的 ✓ —— 于是同一 lane 内，通道文案长的行把状态列往右推，
+ *   有 ✓ 的行又把状态列往左推。用户看到的 x≈578 / x≈606 漂移就是这么来的。
+ *
+ * 现在三列宽度全部由模板决定，与内容无关：
+ *   1fr          Agent 名（吃掉剩余宽度，超长 truncate，不挤别的列）
+ *   80px         通道（最长「提示词注入」5 字 ≈ 60px，留余量，nowrap）
+ *   120px        状态（点 6 + gap 6 + 最长「含敏感内容」60 + gap 6 + ✓ 12）
+ *   column-gap   12px
+ * 两个 lane 共用同一模板，且外层两列等宽 ⇒ 同一列相对 lane 左缘的 x 相同。
+ *
+ * 行高 32px 固定，状态点 align-items:center，跨 lane 基线一致。
+ * padding-left 34px = 组头「chevron 12 + gap 8 + 点 6 + gap 8」，
+ * 于是组内 Agent 名与组头组名的文字起点对齐；组头自身不再额外缩进，
+ * 两者 border-box 左边界都贴在 lane 左缘。
+ */
+.ext-matrix-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 80px 120px;
+  column-gap: 12px;
+  align-items: center;
+  min-height: 32px;
+  padding-left: 34px;
+  line-height: 20px;
+}
+
+/* 组头：与行同高、同左边界（去掉了原先的 px-1.5 额外缩进） */
+.ext-matrix-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0;
+  line-height: 20px;
+}
+
+/* 通道 / 状态不换行：窄宽下宁可整块降为单列，也不把列内容压成两行 */
+.ext-matrix-channel,
+.ext-matrix-status {
+  white-space: nowrap;
+}
+
+.ext-matrix-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ext-matrix-status > [data-ext-matrix-label] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── 关于页 · 更新（与 .tc-about-* 同一套文档流）─────────────────────
+ *
+ * 更新区是「关于」的一部分，不另起卡片：沿用分区眉标 + 发丝线，
+ * 状态文字与风险说明都走正文/次级两档字号，不引入第三套层级。
+ */
+.tc-update-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.tc-update-version {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.tc-update-label {
+  font-size: var(--text-secondary);
+  color: var(--td-text-color-secondary);
+}
+
+.tc-update-checked {
+  font-size: var(--text-caption);
+  color: var(--td-text-color-placeholder);
+}
+
+.tc-update-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+.tc-update-status {
+  margin-top: 12px;
+}
+
+.tc-update-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-body);
+  line-height: 1.6;
+  color: var(--td-text-color-primary);
+}
+
+.tc-update-text svg {
+  flex: none;
+  color: var(--td-text-color-secondary);
+}
+
+.tc-update-text--busy {
+  color: var(--td-text-color-secondary);
+}
+
+.tc-update-spin {
+  animation: tc-spin 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-update-spin {
+    animation: none;
+  }
+}
+
+.tc-update-dim {
+  font-size: var(--text-secondary);
+  color: var(--td-text-color-placeholder);
+}
+
+.tc-update-notes {
+  margin: 8px 0 0;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 4px;
+  font-size: var(--text-secondary);
+  line-height: 1.7;
+  color: var(--td-text-color-secondary);
+  overflow-wrap: anywhere;
+}
+
+.tc-update-notes p {
+  margin: 0 0 6px;
+}
+
+.tc-update-notes p:last-child {
+  margin-bottom: 0;
+}
+
+.tc-update-notes-h {
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.tc-update-notes-li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.tc-update-notes-li::before {
+  content: '·';
+  position: absolute;
+  left: 4px;
+  color: var(--td-text-color-placeholder);
+}
+
+.tc-update-notes code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--td-bg-color-secondarycontainer);
+  font-family: var(--font-mono);
+  font-size: 0.94em;
+}
+
+.tc-update-notes strong {
+  color: var(--td-text-color-primary);
+}
+
+/* ── 更新说明入口与弹层 ──────────────────────────────────────────
+   用户确认（2026-11-04）：说明正文不再铺在更新区，收进 480px 滚动弹层。
+   弹层 portal 到 body，Esc / 点外关闭（逻辑在 UpdateCard 的 UpdateNotesDialog）。 */
+.tc-update-notes-toggle {
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: var(--text-secondary);
+  color: var(--td-brand-color);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.tc-update-notes-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  /* 底色由主题令牌决定：浅色 transparent、深色 12% 黑 */
+  background-color: var(--tc-scrim-color);
+}
+
+.tc-update-notes-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  width: 480px;
+  max-width: calc(100vw - 32px);
+  max-height: min(70vh, 560px);
+  padding: 14px 16px 16px;
+  border: 1px solid var(--tc-edge-strong);
+  border-radius: 12px;
+  /* 2026-11-27：同其它弹窗走 overlay 令牌，默认档实色。 */
+  background-color: var(--tc-overlay-surface-strong);
+  box-shadow: var(--shadow-popup);
+  overflow: hidden;
+}
+
+.tc-update-notes-dialog-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.tc-update-notes-dialog-title {
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.tc-update-notes-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--td-text-color-secondary);
+  cursor: pointer;
+}
+
+.tc-update-notes-close:hover {
+  background-color: var(--tc-hover-chrome);
+}
+
+/* 弹层内部负责滚动：整块高度由 dialog 的 70vh 上限兜住 */
+.tc-update-notes-dialog .tc-update-notes {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+}
+
+/* ── 全局更新提醒 ─────────────────────────────────────────────────
+   与设置页里那张 UpdateCard 的区别：这里只是「有一版没装完」的通知，
+   高度夹住、正文滚动，不把风险说明整段搬过来（那些在设置页常驻）。
+   z-index 比更新内容弹层高一档，避免两处同时打开时互相压住。 */
+.tc-update-reminder-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background-color: var(--tc-mask-soft);
+}
+
+.tc-update-reminder {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100%);
+  max-height: min(620px, calc(100vh - 32px));
+  padding: 18px;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.tc-update-reminder-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+
+.tc-update-reminder-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background-color: var(--tc-fill-selected);
+  color: var(--td-brand-color);
+}
+
+.tc-update-reminder-title {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.tc-update-reminder-sub {
+  margin: 2px 0 0;
+  font-size: var(--text-secondary);
+  color: var(--td-text-color-secondary);
+}
+
+.tc-update-reminder-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 12px;
+  padding-right: 4px;
+  overflow-y: auto;
+}
+
+.tc-update-reminder-size {
+  margin: 0 0 8px;
+  font-size: var(--text-secondary);
+  color: var(--td-text-color-secondary);
+}
+
+.tc-update-reminder-notes {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--tc-divider);
+}
+
+.tc-update-reminder-notes .tc-update-notes {
+  max-height: none;
+}
+
+.tc-update-reminder-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 14px;
+}
+
+/* 左下角更新图标的小圆点：只表达「有更新没装」，不挂数字角标
+   （数字会被误读成「N 条未读」，而这里只有 0/1 两种状态）。 */
+.tc-nav-update-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--td-brand-color);
+  box-shadow: 0 0 0 2px var(--tc-surface-rail);
+}
+
+/* 升级失败站内信角标：带未读数字的胶囊，警告橙底、主文字色数字。 */
+.tc-nav-notice-dot {
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: var(--text-caption);
+  line-height: 16px;
+  text-align: center;
+  color: var(--td-text-color-primary);
+  background-color: var(--td-warning-color);
+  box-shadow: 0 0 0 2px var(--tc-surface-rail);
+}
+
+.tc-update-note {
+  margin: 8px 0 0;
+  font-size: var(--text-secondary);
+  line-height: 1.7;
+  color: var(--td-text-color-placeholder);
+}
+
+.tc-update-note code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--td-text-color-secondary);
+}
+
+.tc-update-note--error {
+  color: var(--td-error-color);
+}
+
+.tc-update-risk {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--tc-edge);
+}
+
+.tc-update-incompatible {
+  margin-top: 10px;
+}
+
+.tc-update-available,
+.tc-update-ready {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tc-update-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tc-update-error .tc-update-text {
+  color: var(--td-error-color);
+}
+
+.tc-update-error .tc-update-text svg {
+  color: var(--td-error-color);
+}
+
+.tc-update-link {
+  font-size: var(--text-secondary);
+  color: var(--td-brand-color);
+  text-decoration: underline;
+}
+
+/* 「忽略」是按钮而不是链接：去掉浏览器默认的按钮外观，只留文字样式 */
+.tc-update-dismiss {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.tc-update-dismiss:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.tc-update-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tc-update-bar {
+  position: relative;
+  width: 100%;
+  max-width: 340px;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background-color: var(--td-bg-color-component);
+}
+
+.tc-update-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background-color: var(--td-brand-color);
+  transition: width 120ms linear;
+}
+
+/* ===== A174：回答内容分级渲染 ==========================================
+ *
+ * 只描述「长什么样」，不含判定逻辑（判定在 `src/answer/renderPlan.ts`、
+ * 装饰在 `src/answer/linkDecor.ts`）。全部使用既有令牌，浅深两套主题同一份
+ * 样式；**没有一处彩色** —— 层级靠底色深浅、边框粗细和字重表达。
+ *
+ * 顺序：① 行内链接 ② 链接卡网格 ③ 证据块 ④ 代码改动卡 ⑤ 悬浮提示
+ * ⑥ 推测标签（行内样式在 linkDecor，这里只是兜底色）。
+ */
+
+/* ① 行内链接：前景色文字 + 1px 下划线 + 3px offset。
+ *    原来这里是品牌色（`var(--td-brand-color)`），在一屏全是链接的回答里
+ *    会变成一片蓝色噪声。现在只靠「下划线 + 外链图标」说明可点，hover 时
+ *    下划线颜色加深（不用换文字颜色，避免整行都在闪）。 */
+.chat-markdown t-chat-md-content::part(md_a) {
+  color: var(--td-text-color-primary);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--tc-edge-strong);
+  cursor: pointer;
+}
+
+.chat-markdown t-chat-md-content::part(md_a):hover {
+  text-decoration-color: var(--td-text-color-secondary);
+}
+
+/* ② 链接卡网格：连续 ≥3 条同类链接时整块换成 2×2 等宽格。
+ *    等宽是关键 —— 域名长度差异很大，按内容撑开会让四张卡宽度参差。 */
+.tc-answer-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+@media (max-width: 520px) {
+  .tc-answer-links {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.tc-answer-linkcard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 11px;
+  border: 1px solid var(--tc-edge);
+  border-radius: 10px;
+  background-color: transparent;
+  text-decoration: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.tc-answer-linkcard:hover {
+  background-color: var(--tc-fill-hover);
+  border-color: var(--tc-edge-strong);
+}
+
+.tc-answer-linkcard-host {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--td-text-color-placeholder);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-answer-linkcard-title {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--td-text-color-primary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tc-answer-linkcard-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--td-text-color-secondary);
+}
+
+/* ③ 证据块：单行摘要（命令 + 时间 + 行数），点开是等宽正文。
+ *    底色只比表面深一档（`--tc-layer-2`），不另起一块「黑框终端」。 */
+.tc-answer-evidence {
+  margin: 10px 0 12px;
+  border: 1px solid var(--tc-edge);
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.tc-answer-evidence-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+  background-color: transparent;
+  cursor: pointer;
+}
+
+.tc-answer-evidence-head:hover {
+  background-color: var(--tc-fill-hover);
+}
+
+.tc-answer-evidence-caret {
+  flex: none;
+  color: var(--td-text-color-placeholder);
+  transition: transform 150ms ease;
+}
+
+.tc-answer-evidence[data-open='1'] .tc-answer-evidence-caret {
+  transform: rotate(-180deg);
+}
+
+.tc-answer-evidence-kicker {
+  flex: none;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--td-text-color-secondary);
+}
+
+.tc-answer-evidence-cmd {
+  min-width: 0;
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--td-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-answer-evidence-meta {
+  flex: none;
+  font-size: 11px;
+  color: var(--td-text-color-placeholder);
+  font-variant-numeric: tabular-nums;
+}
+
+.tc-answer-evidence-pre {
+  margin: 0;
+  padding: 9px 11px;
+  background-color: var(--tc-layer-2);
+  border-top: 1px solid var(--tc-edge);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--td-text-color-primary);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* ④ 代码改动卡：整卡可点，但**不做按钮感** —— 无填充、无阴影、无强调色，
+ *    只有一条发丝边；hover 才浮起底色，说明「有动作」而不是「这是按钮」。 */
+.tc-answer-codecard {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  margin: 10px 0 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--tc-edge);
+  border-radius: 10px;
+  background-color: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.tc-answer-codecard:hover {
+  background-color: var(--tc-fill-hover);
+  border-color: var(--tc-edge-strong);
+}
+
+.tc-answer-codecard[data-code-inert='1'],
+.tc-answer-codecard[data-code-inert='1']:hover {
+  cursor: default;
+  background-color: transparent;
+  border-color: var(--tc-edge);
+}
+
+.tc-answer-codecard-icon {
+  flex: none;
+  color: var(--td-text-color-secondary);
+}
+
+.tc-answer-codecard-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.tc-answer-codecard-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--td-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-answer-codecard-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--td-text-color-placeholder);
+}
+
+.tc-answer-codecard-range {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tc-answer-codecard-diff {
+  display: inline-flex;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 增删行数**不用红绿**：靠符号与浓度区分（+ 是主文色，− 是次要色） */
+.tc-answer-diff-add {
+  color: var(--td-text-color-primary);
+}
+
+.tc-answer-diff-del {
+  color: var(--td-text-color-secondary);
+}
+
+.tc-answer-codecard-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-answer-codecard-arrow {
+  flex: none;
+  color: var(--td-text-color-placeholder);
+}
+
+/* ⑤ 悬浮提示：完整地址 + 两个次要动作。挂在 light DOM（body）上，
+ *    不被气泡的 overflow 裁掉，也让位置计算（getBoundingClientRect）简单。 */
+.tc-answer-linktip {
+  position: fixed;
+  z-index: 9998;
+  min-width: 220px;
+  max-width: 420px;
+  padding: 9px 10px;
+  border: 1px solid var(--tc-edge-strong);
+  border-radius: 9px;
+  background-color: var(--td-bg-color-container);
+  box-shadow: var(--shadow-subtle, 0 6px 20px rgb(0 0 0 / 0.14));
+  animation: tc-linktip-in 120ms ease both;
+}
+
+.tc-answer-linktip[data-show='0'] {
+  display: none;
+}
+
+@keyframes tc-linktip-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tc-answer-linktip-url {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--td-text-color-secondary);
+  word-break: break-all;
+}
+
+.tc-answer-linktip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--tc-edge);
+}
+
+.tc-answer-linktip-btn {
+  padding: 3px 8px;
+  border: 1px solid var(--tc-edge);
+  border-radius: 6px;
+  background-color: transparent;
+  font-size: 11px;
+  color: var(--td-text-color-secondary);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.tc-answer-linktip-btn:hover {
+  background-color: var(--tc-fill-hover);
+  color: var(--td-text-color-primary);
+}
+
+/* ⑥ 推测标签：只留标签本身（细边框文字），不加虚线框。
+ *    行内样式由 linkDecor 写入（节点在 shadow DOM 里），这里只兜一层
+ *    字号与行高，保证浅深主题下都不撑破行距。 */
+.chat-markdown [data-guess-tag] {
+  font-size: 10px;
+  line-height: 16px;
+}
+
+/* ⑦ 表格卡：表头吸顶 + 首列不换行 + 横向可滚 + 数值列右对齐 + 行折叠。
+ *
+ * 颜色全部取 `--color-*` 令牌（RGB 分量），透明度用 `/ alpha` 表达 ——
+ * 浅深两套主题共用同一份规则，不写任何裸色值。表头吸顶要求滚动容器既是
+ * 横向也是**纵向**滚动容器（`overflow: auto` + `max-height`），否则长表
+ * 展开后表头会跟着页面滚走。 */
+.tc-answer-table {
+  margin: 10px 0 12px;
+  border: 1px solid rgb(var(--color-border));
+  border-radius: 10px;
+  background-color: rgb(var(--color-card));
+  overflow: hidden;
+}
+
+.tc-answer-table-scroll {
+  max-height: 360px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.tc-answer-table table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-body);
+  line-height: 1.55;
+}
+
+.tc-answer-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-width: 96px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgb(var(--color-border));
+  background-color: rgb(var(--color-muted));
+  color: rgb(var(--color-foreground));
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tc-answer-table tbody td {
+  min-width: 96px;
+  max-width: 320px;
+  padding: 7px 12px;
+  border-bottom: 1px solid rgb(var(--color-border) / 0.7);
+  color: rgb(var(--color-foreground));
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.tc-answer-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* 首列是「键」：一行一个实体，换行会让整张表难以扫读 */
+.tc-answer-table th:first-child,
+.tc-answer-table td:first-child {
+  white-space: nowrap;
+}
+
+.tc-answer-table [data-align='right'] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tc-answer-table [data-align='center'] {
+  text-align: center;
+}
+
+.tc-answer-table tbody tr:hover td {
+  background-color: rgb(var(--color-foreground) / 0.03);
+}
+
+.tc-answer-table-link {
+  color: rgb(var(--color-foreground));
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: rgb(var(--color-muted-foreground));
+  cursor: pointer;
+}
+
+.tc-answer-table-code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background-color: rgb(var(--color-muted));
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.tc-answer-table-fold,
+.tc-answer-chart-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  padding: 7px 10px;
+  border-top: 1px solid rgb(var(--color-border));
+  background-color: transparent;
+  font-size: var(--text-caption);
+  color: rgb(var(--color-muted-foreground));
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.tc-answer-table-fold:hover,
+.tc-answer-chart-toggle:hover {
+  background-color: rgb(var(--color-foreground) / 0.04);
+  color: rgb(var(--color-foreground));
+}
+
+.tc-answer-table-fold-caret,
+.tc-answer-chart-caret {
+  flex: none;
+  transition: transform 150ms ease;
+}
+
+.tc-answer-table-fold[aria-expanded='true'] .tc-answer-table-fold-caret,
+.tc-answer-chart-toggle[aria-expanded='true'] .tc-answer-chart-caret {
+  transform: rotate(-180deg);
+}
+
+/* ⑧ 图表卡：表格驱动的横向条形（不引第三方图表库）。
+ *    条形只用前景色的透明度层级表达长度 —— 单色、无高饱和强调色，
+ *    与链接卡/证据块同一条视觉语言。 */
+.tc-answer-chart {
+  margin: 10px 0 12px;
+  padding: 12px 13px 0;
+  border: 1px solid rgb(var(--color-border));
+  border-radius: 10px;
+  background-color: rgb(var(--color-card));
+  overflow: hidden;
+}
+
+.tc-answer-chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 9px;
+  font-size: var(--text-caption);
+  color: rgb(var(--color-muted-foreground));
+}
+
+.tc-answer-chart-head-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-answer-chart-head-value {
+  flex: none;
+  font-family: var(--font-mono);
+}
+
+.tc-answer-chart-row {
+  display: grid;
+  grid-template-columns: minmax(64px, 28%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.tc-answer-chart-label {
+  overflow: hidden;
+  font-size: var(--text-body);
+  color: rgb(var(--color-foreground));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-answer-chart-track {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background-color: rgb(var(--color-foreground) / 0.08);
+  overflow: hidden;
+}
+
+.tc-answer-chart-bar {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background-color: rgb(var(--color-foreground) / 0.34);
+  min-width: 2px;
+}
+
+.tc-answer-chart-value {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  color: rgb(var(--color-muted-foreground));
+  font-variant-numeric: tabular-nums;
+}
+
+.tc-answer-chart-toggle {
+  margin: 9px -13px 0;
+  width: calc(100% + 26px);
+}
+
+/* 图卡展开后的表格不再套第二层边框/圆角，避免「卡里长卡」 */
+.tc-answer-chart .tc-answer-table {
+  margin: 0 -13px;
+  border: none;
+  border-top: 1px solid rgb(var(--color-border));
+  border-radius: 0;
+  background-color: transparent;
+}
+
+/* ===== D3：扩展列表骨架屏 =====
+   形状刻意贴近真实行：36px 头像位 + 两行文字（第二行更短）+ 右侧开关位，
+   这样真实数据到达时不会出现「结构跳一下」的位移。闪烁频率 1.4s，
+   并遵守 reduced-motion。 */
+.tc-ext-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+}
+
+.tc-ext-skel-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 10px;
+  border-radius: var(--tc-radius-chip);
+  animation: tc-skel-pulse 1.4s ease-in-out infinite;
+}
+
+.tc-ext-skel-avatar {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 10px;
+  background-color: var(--tc-fill-hover);
+}
+
+.tc-ext-skel-lines {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tc-ext-skel-line,
+.tc-ext-skel-toggle {
+  display: block;
+  background-color: var(--tc-fill-hover);
+}
+
+.tc-ext-skel-line {
+  width: 46%;
+  height: 13px;
+  border-radius: 6px;
+}
+
+.tc-ext-skel-line.is-short {
+  width: 26%;
+  height: 11px;
+}
+
+.tc-ext-skel-toggle {
+  width: 34px;
+  height: 18px;
+  flex: none;
+  border-radius: 9px;
+}
+
+@keyframes tc-skel-pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.9; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-ext-skel-row {
+    animation: none;
+  }
+}
+
+/* ══════════ 输入区 v2（2026-11-21 定版四图；2026-12-02 改实底底栏）══════════
+ *
+ * 输入卡本体（t-chat-sender 的 ::part(t-chat__input__content)）自带实底色，
+ * wrapper（.tcv2-inputwrap）现在是**参与 flex 布局的底栏**，不再绝对覆盖
+ * 在消息滚动区之上：正文在底栏上沿就结束，物理上不可能从成员 chip 缝隙
+ * 或输入卡下缘透出来。这是微信 / Slack / Discord / 飞书等 IM 与主流
+ * AI 聊天页的通行做法。
+ *
+ * 底栏走**内容面**而不是抬升面：正文区也是内容面，两块相邻区域同色，
+ * 深色档才不会在窗口底部画出一条亮一整档的横带（2026-12-02 的截图反馈：
+ * raised #2c2c2e 对 content #151517 差 11.2 L*）。抬升只属于坐在底栏里的
+ * 输入卡与附件行 —— 它们是「浮在底栏上的卡片」，底栏本身不是浮在正文上的
+ * 卡片。玻璃态下两个令牌都跟着透明度滑块一起淡出（verify:surface 的 100%
+ * 档），底栏背后没有正文在滚，透明也不会透字。
+ *
+ * 半透明只留给「按需出现的行」—— 附件行 / 待发送排队行，且它们现在
+ * 落在底栏内部；行抬到 raised 72%，与内容面底栏拉开一档，保住浮起语义。
+ */
+
+.tcv2-inputwrap {
+  position: relative;
+  /* 2026-12-02：顶部分隔线去掉。底栏与正文同走内容面（含玻璃态透明度），
+     用户要的是「一整块」的观感，任何线都会把它切成两段。
+     输入区靠输入卡自身的投影与背景差交代「这里能打字」，不靠线。
+     2026-12-03：底栏也不再叠第二层内容面 —— 会话列本身已经是内容面，
+     再叠一层会让底栏在玻璃态下比正文略浓，底部渐隐的终点与底栏对不上，
+     出现一条很淡的接缝。底色统一由会话列提供，任何透明度下都严格同色。 */
+  background-color: transparent;
+}
+
+/* ===== 消息区底部渐隐（2026-12-03，方案 A）=====
+ *
+ * 底栏是布局内实底，正文滚到它上沿就被硬切 —— 用户截图里那条「一刀切」
+ * 的边就是它。主流 IM 的做法不是把边挪上去，而是让正文自己淡出：内容在
+ * 最后一段距离内渐隐成透明，视觉边界自然上移，而且**没有任何覆盖层**。
+ *
+ * 为什么不在底栏上加渐变带：玻璃态 / 100% 透明档下，渐变终点的 alpha 不到
+ * 1，正文会从带子里透出来 —— 那正是上一轮修掉的 bug。mask 是让内容真的
+ * 变透明，不存在透字。
+ *
+ * padding-bottom 与渐隐同高：滚到底时被淡掉的是这段留白，不是最后一行字。
+ */
+.tc-chat-fade-bottom {
+  --tc-chat-fade-h: 40px;
+  padding-bottom: var(--tc-chat-fade-h);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - var(--tc-chat-fade-h)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - var(--tc-chat-fade-h)),
+    transparent
+  );
+}
+
+/* 行内容（成员 chip / 提示行 / 附件行 / 输入卡）都在底栏自己的实底之上，
+   不需要再靠 z-index 压住任何东西。 */
+
+/* 半透明行：毛玻璃 72% + blur12 —— 附件行 / 待发送排队行共用。
+   行是薄的（约 38-60px），只在有内容时挂载，发完/撤掉即消失。 */
+.tcv2-glassrow {
+  background-color: color-mix(in srgb, var(--tc-surface-raised) 72%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(1.15);
+  backdrop-filter: blur(12px) saturate(1.15);
+  border: 1px solid var(--tc-glass-border);
+  border-radius: 12px;
+  box-shadow: 0 1px 8px rgb(0 0 0 / 0.07);
+}
