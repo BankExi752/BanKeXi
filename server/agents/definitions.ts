@@ -2201,6 +2201,10 @@ cli: {
       installHint:
         '安装 ZCode 桌面版即可（应用会自动在开始菜单快捷方式与默认安装目录里找引擎 resources/glm/zcode.cjs，也可手动把引擎软链到 PATH）；模型在 ~/.zcode/cli/config.json 里配，本应用不代管',
     },
+    // 引擎是 node 脚本（zcode.cjs），`--version` 走 node 冷启动：默认 3s 预算
+    // 实测会被顶破，名册于是把能用的 ZCode 标成「状态未知」。放宽到 15s，
+    // 与 pi 同一档（2026-12-04 本机复现：默认预算下 zcode 恒为 unknown）。
+    probeBudgetMs: 15000,
     cli: {
       bin: 'zcode',
       // A105：引擎是 `zcode.cjs`（Node 脚本），没有任何可执行扩展名 ——
