@@ -1276,6 +1276,13 @@ const RAW_DEFS: AgentDefinition[] = [
       configDir: '~/.workbuddy',
     },
     /**
+     * 2026-12-04：本机账号的模型清单里**没有** `default-model`（SDK 的「Auto」）。
+     * 不指定模型时把 `default-model` 传下去，CLI 直接回
+     * `400 model [default-model] service info not found`，并列出账号可用清单。
+     * 所以给一个清单里必然存在的模型兜底；用户在模型菜单里选的仍优先。
+     */
+    defaultModel: 'glm-5.3',
+    /**
      * A178：让「获取」区的「可填 API Key」有真实入口。
      *
      * 之前这条没有 `credential`，于是两处文案互相打脸：

@@ -115,6 +115,23 @@ export function classifySdkProbeFailure(
 const DEFAULT_SYSTEM_PROMPT =
   '你是一个专业的 AI 助手，善于帮助用户解决各种问题。请用简洁清晰的方式回答。';
 
+/**
+ * 查询路径的产品身份：只留 env + settingSources。
+ *
+ * 2026-12-04 真机二分（CLI 2.187.0）：
+ *   传 environment / endpoint  → initialize 卡满 60s，`Request timeout: initialize`
+ *   只传 env（含 ACC_PRODUCT_CONFIG_PATH / CODEBUDDY_CONFIG_DIR）→ 6~11s 正常出字
+ * 两项都是 SDK 的 query 选项，会被拼进 CLI 的启动参数；产品身份其实已由
+ * `ACC_PRODUCT_CONFIG_PATH`（官方快照）与 `CODEBUDDY_CONFIG_DIR` 决定，
+ * 再传一遍反而把 CLI 带进一个等不到握手的走廊。
+ *
+ * 注意：`authenticate` 仍用完整 runtime —— 探测/登录那条链靠它才认得出
+ * 「国内版 + workbuddy.cn」，去掉会退回国际站（A155 的回归点）。
+ */
+function queryRuntime(runtime: SdkRuntime): Pick<SdkRuntime, 'env' | 'settingSources'> {
+  return { env: runtime.env, settingSources: runtime.settingSources };
+}
+
 // ============= A107：会话池 =============
 //
 // 为什么需要它：`query()` 是 one-shot —— 每轮 `send()` 都新建一个 Query，
@@ -873,7 +890,7 @@ export class SdkAdapter implements AgentProvider {
     const options = {
       // A155：产品三要素（environment / endpoint / env）必须跟着会话走。
       // 少这三项的后果不是报错，而是**连到另一个产品**上继续跑。
-      ...this.runtime,
+      ...queryRuntime(this.runtime),
       // B5：SDK 合并 env 时 options.env 覆盖 process.env；undefined = 不传给
       // 子进程（实测 spawnSync 确认）。CLI 子进程不需要本机 API token。
       env: withoutLocalToken(this.runtime.env),
@@ -1258,7 +1275,7 @@ export class SdkAdapter implements AgentProvider {
         options: {
           // A155：回退路径同样要带产品三要素，否则关掉会话池
           // （OPC_SDK_SESSION_POOL=0）就立刻退回「接到另一个产品」。
-          ...this.runtime,
+          ...queryRuntime(this.runtime),
           // B5：同会话池路径，回退 one-shot 也不能把本机 token 交给 CLI 子进程。
           env: withoutLocalToken(this.runtime.env),
           cwd: ctx.cwd || process.cwd(),

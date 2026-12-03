@@ -117,7 +117,9 @@ export function resolveModelForAgent(
   if (usesPlatformCatalog) {
     // 没有显式选择时交给 SDK 自己的默认（`default-model` / Auto），
     // 不再回落到已下线的 `claude-sonnet-4`。
-    return requested || SDK_DEFAULT_MODEL;
+    // 2026-12-04：账号的模型清单里未必有 `default-model`（本机实测 400
+    // model not found），所以定义层写了 defaultModel 时优先用它。
+    return requested || def.defaultModel || SDK_DEFAULT_MODEL;
   }
 
   const allowed = def.models;
